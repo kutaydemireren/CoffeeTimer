@@ -23,6 +23,7 @@ final class AppFlowViewModelReviewPromptTests: XCTestCase {
 
         brewQueueViewModel = BrewQueueViewModel(
             recipeRepository: mockRecipeRepository,
+            hapticGenerator: MockHapticGenerator(),
             analyticsTracker: MockAnalyticsTracker(),
             reviewPromptPolicy: mockReviewPromptPolicy,
             dateProvider: MockDateProvider()
@@ -109,6 +110,7 @@ final class AppFlowViewModelReviewPromptTests: XCTestCase {
         let dateProvider = MockDateProvider()
         brewQueueViewModel = BrewQueueViewModel(
             recipeRepository: mockRecipeRepository,
+            hapticGenerator: MockHapticGenerator(),
             analyticsTracker: MockAnalyticsTracker(),
             reviewPromptPolicy: mockReviewPromptPolicy,
             dateProvider: dateProvider

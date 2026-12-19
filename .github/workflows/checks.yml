@@ -47,8 +47,27 @@ jobs:
           path: ${{ runner.temp }}/spm
           key: spm-${{ runner.os }}-${{ hashFiles('CoffeeTimer.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
+      # Build before any simulator runs. On the hosted macOS runners a booted
+      # simulator loads the 3-CPU machine very hard for its first minutes
+      # (actions/runner-images#15553), and builds then crawl or the runner
+      # stops answering.
+      - name: Build for testing
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project CoffeeTimer.xcodeproj \
+            -scheme CoffeeTimer \
+            -destination "generic/platform=iOS Simulator" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+            -disableAutomaticPackageResolution \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/build.log" | grep --line-buffered -E "error:|\*\* " || true
+          grep -q "\*\* TEST BUILD SUCCEEDED \*\*" "$RUNNER_TEMP/build.log"
+
       - name: Boot simulator
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           udid=$(xcrun simctl list devices available -j | python3 -c '
           import json, os, sys
@@ -63,21 +82,15 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
           echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
-
-      - name: Build for testing
-        timeout-minutes: 30
-        run: |
-          set -o pipefail
-          xcodebuild build-for-testing \
-            -project CoffeeTimer.xcodeproj \
-            -scheme CoffeeTimer \
-            -destination "id=$SIMULATOR_UDID" \
-            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
-            -disableAutomaticPackageResolution \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$RUNNER_TEMP/build.log" | grep --line-buffered -E "error:|\*\* " || true
-          grep -q "\*\* TEST BUILD SUCCEEDED \*\*" "$RUNNER_TEMP/build.log"
+          # Wait for the boot load to settle before testing (at most 15 minutes).
+          for _ in $(seq 1 90); do
+            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
+            echo "1-minute load average: $load"
+            if (( load < 12 )); then
+              break
+            fi
+            sleep 10
+          done
 
       - name: Run unit tests
         timeout-minutes: 20
