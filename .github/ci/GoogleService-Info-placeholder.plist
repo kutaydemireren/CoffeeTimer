@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Placeholder Firebase configuration for CI test builds (.github/workflows/checks.yml).
+  Every value is fake and points at no Firebase project. The values only have
+  the shape FirebaseApp.configure() expects, so the app starts in tests.
+  Release builds use the real file from the GOOGLE_SERVICE_INFO_PLIST_BASE64 secret.
+-->
+<plist version="1.0">
+<dict>
+	<key>API_KEY</key>
+	<string>AIzaSy000000000000000000000000000000000</string>
+	<key>GCM_SENDER_ID</key>
+	<string>000000000000</string>
+	<key>PLIST_VERSION</key>
+	<string>1</string>
+	<key>BUNDLE_ID</key>
+	<string>com.kutaydemireren.CoffeeTimer</string>
+	<key>PROJECT_ID</key>
+	<string>coffeetimer-ci-placeholder</string>
+	<key>STORAGE_BUCKET</key>
+	<string>coffeetimer-ci-placeholder.appspot.com</string>
+	<key>IS_ADS_ENABLED</key>
+	<false/>
+	<key>IS_ANALYTICS_ENABLED</key>
+	<false/>
+	<key>IS_APPINVITE_ENABLED</key>
+	<false/>
+	<key>IS_GCM_ENABLED</key>
+	<false/>
+	<key>IS_SIGNIN_ENABLED</key>
+	<false/>
+	<key>GOOGLE_APP_ID</key>
+	<string>1:000000000000:ios:0000000000000000000000</string>
+</dict>
+</plist>

@@ -10,9 +10,9 @@ Dependencies come from Swift Package Manager through the Xcode project (no Packa
 
 ## Build and test
 
-There is one Xcode project (`CoffeeTimer.xcodeproj`), one shared scheme (`CoffeeTimer`) and two targets: the app and `CoffeeTimerTests` (XCTest, `@testable import CoffeeTimer`). No linter, CI or Makefile is configured.
+There is one Xcode project (`CoffeeTimer.xcodeproj`), one shared scheme (`CoffeeTimer`) and two targets: the app and `CoffeeTimerTests` (XCTest, `@testable import CoffeeTimer`). No linter or Makefile is configured. GitHub Actions runs the unit tests on every pull request and push to `main` (`.github/workflows/checks.yml`), with a placeholder `GoogleService-Info.plist` from `.github/ci/`.
 
-The build needs `CoffeeTimer/iOS/Resources/GoogleService-Info.plist`. It is gitignored, so a fresh clone or worktree fails with "Build input file cannot be found" until you copy it in from an existing checkout. Never commit it.
+The build needs `CoffeeTimer/iOS/Resources/GoogleService-Info.plist`. It is gitignored, so a fresh clone or worktree fails with "Build input file cannot be found" until you copy it in from an existing checkout, or copy `.github/ci/GoogleService-Info-placeholder.plist` there for builds and tests that need no real Firebase project. Never commit it.
 
 ```sh
 # Run all tests
@@ -56,7 +56,7 @@ App startup (`CoffeeTimerApp` → `AppDelegate`) runs `AppInitializerImp` first.
 ## Guardrails
 
 - This is a public open-source repository. Never commit anything private: keys, `GoogleService-Info.plist`, personal data or internal notes.
-- Never touch App Store Connect, TestFlight, signing or other release tooling.
+- Releases go through the Release workflow, described in [docs/release.md](docs/release.md). Agents may edit the pipeline files (`.github/workflows`, `fastlane`, `Gemfile`, `Gemfile.lock`), but never run the release workflow, never call App Store Connect or TestFlight, and never handle signing assets or secrets.
 - Never run `firebase deploy` (from `data/`): it publishes the live brew data and website.
 - Edits to `data/v0` take effect for every DEBUG build once they reach `main` on GitHub. Keep the JSON schema backward compatible with the shipped app.
 

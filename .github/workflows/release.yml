@@ -1,0 +1,160 @@
+# Builds a version of CoffeeTimer, uploads it to App Store Connect, submits it
+# for App Store review and tags the commit. Run it by hand from the Actions tab
+# on main. docs/release.md explains the setup and how to recover from a failure.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, for example 1.2.0. docs/release-notes/<version>.md must exist on main.
+        required: true
+        type: string
+      release_mode:
+        description: automatic releases the version as soon as Apple approves it; manual waits for you to release it in App Store Connect.
+        required: true
+        type: choice
+        default: automatic
+        options:
+          - automatic
+          - manual
+
+# Jobs that need more ask for it themselves.
+permissions:
+  contents: read
+
+# One release at a time. A second run waits; it never cancels a running one.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  XCODE_APP: /Applications/Xcode_26.6.app
+
+jobs:
+  guard:
+    name: Check inputs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Refuse anything but main
+        if: github.ref != 'refs/heads/main'
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::Releases run only from main. This run is on $REF."
+          exit 1
+
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must look like 1.2.0"
+            exit 1
+          fi
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check release notes exist
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! -f "docs/release-notes/$VERSION.md" ]]; then
+            echo "::error::docs/release-notes/$VERSION.md is missing on main"
+            exit 1
+          fi
+
+  test:
+    name: Unit tests
+    needs: guard
+    uses: ./.github/workflows/checks.yml
+
+  release:
+    name: Build, upload and submit
+    needs: test
+    runs-on: macos-26
+    timeout-minutes: 120
+    # The 'release' environment holds the secrets. Its deployment branch rule
+    # allows only main, so no other branch can read them.
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select --switch "$XCODE_APP"
+          xcodebuild -version
+
+      - name: Set up Ruby and fastlane
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - name: Write signing key and Firebase configuration
+        env:
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: |
+          # Decoded values are written to files only, never printed.
+          umask 077
+          if [[ -z "$ASC_KEY_P8_BASE64" || -z "$GOOGLE_SERVICE_INFO_PLIST_BASE64" ]]; then
+            echo "::error::Secrets ASC_KEY_P8_BASE64 and GOOGLE_SERVICE_INFO_PLIST_BASE64 must be set in the 'release' environment"
+            exit 1
+          fi
+          printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc-api-key.p8"
+          printf '%s' "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > CoffeeTimer/iOS/Resources/GoogleService-Info.plist
+          plutil -lint -s CoffeeTimer/iOS/Resources/GoogleService-Info.plist
+
+      - name: Build, upload and submit for review
+        id: release
+        env:
+          VERSION: ${{ inputs.version }}
+          RELEASE_MODE: ${{ inputs.release_mode }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/asc-api-key.p8
+          FASTLANE_SKIP_UPDATE_CHECK: "1"
+          FASTLANE_HIDE_CHANGELOG: "1"
+          FASTLANE_OPT_OUT_USAGE: "1"
+          LC_ALL: en_US.UTF-8
+          LANG: en_US.UTF-8
+        run: bundle exec fastlane ios release "version:$VERSION" "release_mode:$RELEASE_MODE"
+
+      - name: Delete signing key and Firebase configuration
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc-api-key.p8" CoffeeTimer/iOS/Resources/GoogleService-Info.plist
+
+  tag:
+    name: Tag the release
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The only job that can write to the repository, and it holds no secrets.
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Create and push the tag
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+\([0-9]+\)$ ]]; then
+            echo "::error::Unexpected tag name '$TAG'"
+            exit 1
+          fi
+          git tag "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
