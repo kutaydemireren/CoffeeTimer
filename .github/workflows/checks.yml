@@ -19,7 +19,8 @@ concurrency:
 env:
   # Pinned so a runner image update cannot change the toolchain under us.
   XCODE_APP: /Applications/Xcode_26.6.app
-  TEST_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=26.5
+  SIMULATOR_NAME: iPhone 17
+  SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
 
 jobs:
   test:
@@ -46,22 +47,62 @@ jobs:
           path: ${{ runner.temp }}/spm
           key: spm-${{ runner.os }}-${{ hashFiles('CoffeeTimer.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
-      - name: Run unit tests
+      - name: Boot simulator
+        timeout-minutes: 10
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, sys
+          name, runtime = os.environ["SIMULATOR_NAME"], os.environ["SIMULATOR_RUNTIME"]
+          devices = json.load(sys.stdin)["devices"].get(runtime, [])
+          print(next((d["udid"] for d in devices if d["name"] == name), ""))')
+          if [[ -z "$udid" ]]; then
+            echo "::error::No $SIMULATOR_NAME simulator for $SIMULATOR_RUNTIME on this runner"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+
+      - name: Build for testing
+        timeout-minutes: 30
         run: |
           set -o pipefail
-          xcodebuild test \
+          xcodebuild build-for-testing \
             -project CoffeeTimer.xcodeproj \
             -scheme CoffeeTimer \
-            -destination "$TEST_DESTINATION" \
+            -destination "id=$SIMULATOR_UDID" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
             -disableAutomaticPackageResolution \
-            -resultBundlePath "$RUNNER_TEMP/TestResults.xcresult" \
-            CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/build.log" | grep --line-buffered -E "error:|\*\* " || true
+          grep -q "\*\* TEST BUILD SUCCEEDED \*\*" "$RUNNER_TEMP/build.log"
 
-      - name: Upload test results
-        if: failure()
+      - name: Run unit tests
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project CoffeeTimer.xcodeproj \
+            -scheme CoffeeTimer \
+            -destination "id=$SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 60 \
+            -maximum-test-execution-time-allowance 300 \
+            -resultBundlePath "$RUNNER_TEMP/TestResults.xcresult" \
+            2>&1 | tee "$RUNNER_TEMP/test.log"
+
+      - name: Upload logs and test results
+        if: ${{ !success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results
-          path: ${{ runner.temp }}/TestResults.xcresult
+          path: |
+            ${{ runner.temp }}/TestResults.xcresult
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/test.log
+          if-no-files-found: ignore
           retention-days: 7
