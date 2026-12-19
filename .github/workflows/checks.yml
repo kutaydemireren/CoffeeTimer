@@ -1,0 +1,67 @@
+# Builds the app and runs the unit tests on a simulator.
+# Uses no secrets: Firebase gets a placeholder configuration file.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # The release workflow runs these tests before it builds a release.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Pinned so a runner image update cannot change the toolchain under us.
+  XCODE_APP: /Applications/Xcode_26.6.app
+  TEST_DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=26.5
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select --switch "$XCODE_APP"
+          xcodebuild -version
+
+      - name: Add placeholder Firebase configuration
+        run: cp .github/ci/GoogleService-Info-placeholder.plist CoffeeTimer/iOS/Resources/GoogleService-Info.plist
+
+      - name: Cache Swift packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/spm
+          key: spm-${{ runner.os }}-${{ hashFiles('CoffeeTimer.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project CoffeeTimer.xcodeproj \
+            -scheme CoffeeTimer \
+            -destination "$TEST_DESTINATION" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+            -disableAutomaticPackageResolution \
+            -resultBundlePath "$RUNNER_TEMP/TestResults.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/TestResults.xcresult
+          retention-days: 7

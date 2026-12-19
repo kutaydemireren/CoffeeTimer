@@ -91,3 +91,8 @@ iOSInjectionProject/
 
 # Firebase Config
 GoogleService-Info.plist
+
+# fastlane: generated on every run
+fastlane/README.md
+# Gems installed by bundler (CI)
+vendor/bundle/
