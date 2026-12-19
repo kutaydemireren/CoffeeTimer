@@ -171,6 +171,30 @@ def export_signed_ipa(key)
   ipa
 end
 
+# Fails when App Store Connect already holds a review submission that the
+# submit step would trip over, before a build number is used up. A rejected
+# submission stays "in progress" (Unresolved Issues), and a submission that
+# failed half way stays "ready for review" with the version in it. deliver
+# refuses to submit in both cases.
+def ensure_no_open_review_submission
+  app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
+  UI.user_error!("App Store Connect has no app with bundle ID #{APP_IDENTIFIER}") if app.nil?
+  platform = Spaceship::ConnectAPI::Platform::IOS
+
+  blocking = app.get_in_progress_review_submissions(platform: platform).reject(&:items_only?)
+  unless blocking.empty?
+    states = blocking.map(&:state).uniq.join(", ")
+    UI.user_error!("App Store Connect has a review submission in progress (#{states}). " \
+                   "Remove it in App Store Connect (App Review > Submissions) and run the workflow again; see docs/release.md.")
+  end
+
+  ready = app.get_ready_review_submission(platform: platform, includes: "items")
+  if ready && !ready.items.to_a.empty?
+    UI.user_error!("App Store Connect has an unsent review submission with items in it. " \
+                   "Remove it in App Store Connect (App Review > Submissions) and run the workflow again; see docs/release.md.")
+  end
+end
+
 # Passes a value to later workflow steps and jobs. No-op outside GitHub Actions.
 def set_github_output(name, value)
   output = ENV["GITHUB_OUTPUT"]
@@ -208,6 +232,8 @@ platform :ios do
       key_filepath: key_settings[:key_filepath],
       in_house: false
     )
+
+    ensure_no_open_review_submission
 
     latest = latest_testflight_build_number(
       api_key: api_key,
