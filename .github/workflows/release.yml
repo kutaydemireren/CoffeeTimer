@@ -1,6 +1,7 @@
 # Builds a version of CoffeeTimer, uploads it to App Store Connect, submits it
-# for App Store review and tags the commit. Run it by hand from the Actions tab
-# on main. The maintainer runs it; the runbook is kept outside this repository.
+# for App Store review and tags the commit (fastlane `validate_release`,
+# `checks`, `release` and `tag`). Run it by hand from the Actions tab on main.
+# The maintainer runs it; the runbook is kept outside this repository.
 name: Release
 
 on:
@@ -29,44 +30,32 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  XCODE_APP: /Applications/Xcode_26.6.app
+  FASTLANE_SKIP_UPDATE_CHECK: "1"
+  FASTLANE_HIDE_CHANGELOG: "1"
+  FASTLANE_OPT_OUT_USAGE: "1"
 
 jobs:
   guard:
     name: Check inputs
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - name: Refuse anything but main
-        if: github.ref != 'refs/heads/main'
-        env:
-          REF: ${{ github.ref }}
-        run: |
-          echo "::error::Releases run only from main. This run is on $REF."
-          exit 1
-
-      - name: Validate version
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::version must look like 1.2.0"
-            exit 1
-          fi
-
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Check release notes exist
+      - name: Set up Ruby and fastlane
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
+      - name: Check branch, version and release notes
         env:
           VERSION: ${{ inputs.version }}
-        run: |
-          if [[ ! -f "docs/release-notes/$VERSION.md" ]]; then
-            echo "::error::docs/release-notes/$VERSION.md is missing on main"
-            exit 1
-          fi
+          RELEASE_MODE: ${{ inputs.release_mode }}
+        run: bundle exec fastlane validate_release "version:$VERSION" "release_mode:$RELEASE_MODE"
 
   test:
     name: Unit tests
@@ -76,6 +65,9 @@ jobs:
   release:
     name: Build, upload and submit
     needs: test
+    # The guard job already fails on other branches; this also covers a tag
+    # that is named main.
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 120
     # The 'release' environment holds the secrets. Its deployment branch rule
@@ -85,37 +77,20 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+    env:
+      LC_ALL: en_US.UTF-8
+      LANG: en_US.UTF-8
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Select Xcode
-        run: |
-          sudo xcode-select --switch "$XCODE_APP"
-          xcodebuild -version
-
       - name: Set up Ruby and fastlane
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "3.4"
           bundler-cache: true
-
-      - name: Write signing key and Firebase configuration
-        env:
-          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-          GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
-        run: |
-          # Decoded values are written to files only, never printed.
-          umask 077
-          if [[ -z "$ASC_KEY_P8_BASE64" || -z "$GOOGLE_SERVICE_INFO_PLIST_BASE64" ]]; then
-            echo "::error::Secrets ASC_KEY_P8_BASE64 and GOOGLE_SERVICE_INFO_PLIST_BASE64 must be set in the 'release' environment"
-            exit 1
-          fi
-          printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$RUNNER_TEMP/asc-api-key.p8"
-          printf '%s' "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > CoffeeTimer/iOS/Resources/GoogleService-Info.plist
-          plutil -lint -s CoffeeTimer/iOS/Resources/GoogleService-Info.plist
 
       - name: Build, upload and submit for review
         id: release
@@ -124,23 +99,15 @@ jobs:
           RELEASE_MODE: ${{ inputs.release_mode }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_PATH: ${{ runner.temp }}/asc-api-key.p8
-          FASTLANE_SKIP_UPDATE_CHECK: "1"
-          FASTLANE_HIDE_CHANGELOG: "1"
-          FASTLANE_OPT_OUT_USAGE: "1"
-          LC_ALL: en_US.UTF-8
-          LANG: en_US.UTF-8
-        run: bundle exec fastlane ios release "version:$VERSION" "release_mode:$RELEASE_MODE"
-
-      - name: Delete signing key and Firebase configuration
-        if: always()
-        run: rm -f "$RUNNER_TEMP/asc-api-key.p8" CoffeeTimer/iOS/Resources/GoogleService-Info.plist
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          GOOGLE_SERVICE_INFO_PLIST_BASE64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
+        run: bundle exec fastlane release "version:$VERSION" "release_mode:$RELEASE_MODE"
 
   tag:
     name: Tag the release
     needs: release
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     # The only job that can write to the repository, and it holds no secrets.
     permissions:
       contents: write
@@ -148,13 +115,15 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set up Ruby and fastlane
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+
       - name: Create and push the tag
         env:
           TAG: ${{ needs.release.outputs.tag }}
-        run: |
-          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+\([0-9]+\)$ ]]; then
-            echo "::error::Unexpected tag name '$TAG'"
-            exit 1
-          fi
-          git tag "$TAG" "$GITHUB_SHA"
-          git push origin "refs/tags/$TAG"
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: bundle exec fastlane tag "name:$TAG"

@@ -12,12 +12,16 @@ Dependencies come from Swift Package Manager through the Xcode project (no Packa
 
 ## Build and test
 
-There is one Xcode project (`CoffeeTimer.xcodeproj`), one shared scheme (`CoffeeTimer`) and two targets: the app and `CoffeeTimerTests` (XCTest, `@testable import CoffeeTimer`). No linter or Makefile is configured. GitHub Actions runs the unit tests on every pull request and push to `main` (`.github/workflows/checks.yml`), with a placeholder `GoogleService-Info.plist` from `.github/ci/`.
+There is one Xcode project (`CoffeeTimer.xcodeproj`), one shared scheme (`CoffeeTimer`) and two targets: the app and `CoffeeTimerTests` (XCTest, `@testable import CoffeeTimer`). No linter or Makefile is configured. GitHub Actions runs the unit tests on every pull request and push to `main` by calling the fastlane `checks` lane.
 
-The build needs `CoffeeTimer/iOS/Resources/GoogleService-Info.plist`. It is gitignored, so a fresh clone or worktree fails with "Build input file cannot be found" until you copy it in from an existing checkout, or copy `.github/ci/GoogleService-Info-placeholder.plist` there for builds and tests that need no real Firebase project. Never commit it.
+The build needs `CoffeeTimer/iOS/Resources/GoogleService-Info.plist`. It is gitignored, so a fresh clone or worktree fails with "Build input file cannot be found" until you copy it in from an existing checkout, or copy `.github/ci/GoogleService-Info-placeholder.plist` there for builds and tests that need no real Firebase project (`fastlane checks` does that when the file is missing). Never commit it.
 
 ```sh
-# Run all tests
+# Run all tests the way CI does (needs `bundle install` once)
+bundle exec fastlane checks                             # iPhone 17, newest installed iOS
+bundle exec fastlane checks simulator:"iPhone 17e"      # another simulator
+
+# Run all tests with xcodebuild
 xcodebuild test -project CoffeeTimer.xcodeproj -scheme CoffeeTimer \
   -destination 'platform=iOS Simulator,name=iPhone 17'
 
@@ -27,6 +31,15 @@ xcodebuild test -project CoffeeTimer.xcodeproj -scheme CoffeeTimer \
   -only-testing:CoffeeTimerTests/RecipeRepositoryImpTests/test_getSelectedRecipe_whenNotExists_shouldReturnNil
 # (drop the method name to run the whole class)
 ```
+
+## Checks and releases
+
+fastlane is the entry point for both, on CI and locally. The lanes are in `fastlane/Fastfile`; `bundle exec fastlane lanes` lists them.
+
+- Use a built-in fastlane action for a step if there is one. Otherwise write a custom action in `fastlane/actions/<name>.rb` with a description and options. Don't put long scripts in lanes.
+- Keep the files in `.github/workflows` thin. They hold triggers, permissions, secrets mapped to environment variables, concurrency, time limits, checkout, Ruby, caches and the upload of logs after a failure. Each job then runs one lane.
+- Pin third-party actions to a full commit SHA, and pass workflow inputs to commands only through environment variables.
+- `.xcode-version` and `CI_SIMULATOR_OS` in the Fastfile pin the Xcode and iOS versions CI uses.
 
 ## Architecture
 
@@ -59,7 +72,7 @@ App startup (`CoffeeTimerApp` → `AppDelegate`) runs `AppInitializerImp` first.
 
 - This is a public open-source repository. Never commit anything private: keys, `GoogleService-Info.plist`, personal data or internal notes.
 - Repo docs hold only what someone who clones the repo needs to build, run, test or contribute to the code. Product, distribution, marketing, growth and maintainer-local notes never go in the repo, because it is public.
-- Releases go through the Release workflow, which the maintainer runs; the runbook is kept outside this repo. Agents may edit the pipeline files (`.github/workflows`, `fastlane`, `Gemfile`, `Gemfile.lock`), but never run the release workflow, never call App Store Connect or TestFlight, and never handle signing assets or secrets.
+- Releases go through the Release workflow, which the maintainer runs; the runbook is kept outside this repo. Agents may edit the pipeline files (`.github/workflows`, `fastlane`, `Gemfile`, `Gemfile.lock`, `.xcode-version`), but never run the release workflow or the `release` and `tag` lanes, never call App Store Connect or TestFlight, and never handle signing assets or secrets.
 - Never run `firebase deploy` (from `data/`): it publishes the live brew data and website.
 - Edits to `data/v0` take effect for every DEBUG build once they reach `main` on GitHub. Keep the JSON schema backward compatible with the shipped app.
 

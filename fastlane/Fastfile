@@ -1,28 +1,40 @@
-# Release lanes for CoffeeTimer. The release workflow
-# (.github/workflows/release.yml) runs `release`. The maintainer
-# runs that workflow; the runbook is kept outside this repository.
+# The entry point for CoffeeTimer's checks and releases. The GitHub workflows
+# only set up the machine and call one of these lanes.
 #
-# Lanes that need no App Store Connect access, for checking things locally:
-#   bundle exec fastlane ios whats_new version:1.2.0
-#   bundle exec fastlane ios archive version:1.2.0 build:1
+# Steps use fastlane's built-in actions. Anything they can't do is a custom
+# action in fastlane/actions, not inline code here.
+#
+# Lanes that need no App Store Connect access:
+#   bundle exec fastlane checks
+#   bundle exec fastlane whats_new version:1.2.0
+#   bundle exec fastlane archive version:1.2.0 build:1
 
 require "fileutils"
-require "tmpdir"
+require "shellwords"
+require_relative "helper/time_limit"
 
 default_platform(:ios)
 
 ROOT = File.expand_path("..", __dir__)
 PROJECT = File.join(ROOT, "CoffeeTimer.xcodeproj")
 SCHEME = "CoffeeTimer"
-APP_IDENTIFIER = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
-TEAM_ID = CredentialsManager::AppfileConfig.try_fetch_value(:team_id)
-# App Store Connect limit for the "What's New" text.
-WHATS_NEW_MAX_LENGTH = 4000
+FIREBASE_CONFIG = File.join(ROOT, "CoffeeTimer", "iOS", "Resources", "GoogleService-Info.plist")
+FIREBASE_PLACEHOLDER = File.join(ROOT, ".github", "ci", "GoogleService-Info-placeholder.plist")
+
+# All work files go here (gitignored). checks.yml caches build/spm and uploads
+# build/logs and the test results when a run fails.
+BUILD_DIR = File.join(ROOT, "build")
+PACKAGES_PATH = File.join(BUILD_DIR, "spm")
+LOGS_PATH = File.join(BUILD_DIR, "logs")
+ARCHIVE_PATH = File.join(BUILD_DIR, "release", "CoffeeTimer.xcarchive")
+
+# The simulator runtime on CI, so a runner image update can't change it. Xcode
+# is pinned in .xcode-version. Locally both are whatever is installed.
+CI_SIMULATOR_OS = "26.5"
 RELEASE_MODES = %w[automatic manual].freeze
 
-# Work files go to RUNNER_TEMP on CI and to ./build locally (gitignored).
-def build_dir
-  File.join(ENV["RUNNER_TEMP"] || File.join(ROOT, "build"), "coffeetimer-release")
+def use_pinned_xcode
+  xcodes(select_for_current_build_only: true) if is_ci
 end
 
 def validated_version(value)
@@ -34,177 +46,152 @@ end
 def validated_build(value)
   build = value.to_s.strip
   UI.user_error!("Pass build:N with N a positive whole number (got '#{build}')") unless build.match?(/\A[1-9]\d*\z/)
-  build.to_i
+  build
 end
 
-# The App Store "What's New" text is the first fenced code block under the
-# "## What's New" heading of docs/release-notes/<version>.md.
+def validated_release_mode(value)
+  mode = (value || "automatic").to_s
+  UI.user_error!("release_mode must be one of #{RELEASE_MODES.join(', ')}") unless RELEASE_MODES.include?(mode)
+  mode
+end
+
 def whats_new_text(version)
-  path = File.join(ROOT, "docs", "release-notes", "#{version}.md")
-  UI.user_error!("Missing release notes file docs/release-notes/#{version}.md") unless File.file?(path)
-
-  section = File.read(path).split(/^## /).find { |part| part.start_with?("What's New") }
-  UI.user_error!("docs/release-notes/#{version}.md has no '## What's New' section") if section.nil?
-
-  match = section.match(/^```[^\n]*\n(.*?)^```/m)
-  UI.user_error!("The 'What's New' section of docs/release-notes/#{version}.md has no fenced text block") if match.nil?
-
-  text = match[1].strip
-  UI.user_error!("The What's New text in docs/release-notes/#{version}.md is empty") if text.empty?
-  if text.length > WHATS_NEW_MAX_LENGTH
-    UI.user_error!("The What's New text is #{text.length} characters; App Store Connect allows #{WHATS_NEW_MAX_LENGTH}")
-  end
-  text
+  read_whats_new(path: File.join(ROOT, "docs", "release-notes", "#{version}.md"))
 end
 
-# The workflow decodes the .p8 key into RUNNER_TEMP and passes its path, never
-# its content. Nothing here prints the key.
-def asc_key_settings
-  settings = {
-    key_id: ENV["ASC_KEY_ID"],
-    issuer_id: ENV["ASC_ISSUER_ID"],
-    key_filepath: ENV["ASC_KEY_PATH"]
+# Removes a secret from the environment, so xcodebuild and the build scripts of
+# third-party packages don't inherit it.
+def take_secret(name)
+  ensure_env_vars(env_vars: [name])
+  ENV.delete(name)
+end
+
+# What the build and the test step have in common. They pass the project
+# settings in, because reading them from Xcode takes minutes on a busy runner.
+def test_options(step:, minutes:)
+  {
+    project: PROJECT,
+    scheme: SCHEME,
+    derived_data_path: File.join(BUILD_DIR, "DerivedData"),
+    cloned_source_packages_path: PACKAGES_PATH,
+    disable_package_automatic_updates: true,
+    skip_package_dependencies_resolution: true,
+    disallow_xcodebuild_settings_lookup: true,
+    xcodebuild_command: (TimeLimit.prefix(minutes * 60) + ["xcodebuild"]).shelljoin,
+    buildlog_path: File.join(LOGS_PATH, step),
+    output_directory: File.join(BUILD_DIR, "test-output"),
+    output_types: ""
   }
-  missing = settings.select { |_, value| value.to_s.empty? }.keys
-  UI.user_error!("Missing App Store Connect key settings: #{missing.join(', ')}") unless missing.empty?
-  UI.user_error!("ASC_KEY_PATH must be an absolute path to a file") unless settings[:key_filepath].start_with?("/") && File.file?(settings[:key_filepath])
-  settings
 end
 
-def archive_path
-  File.join(build_dir, "CoffeeTimer.xcarchive")
-end
-
-# Archives a Release build without signing, then gives the app an ad-hoc
-# signature that carries its App ID entitlements. The runner needs no
-# development certificate this way (a fresh runner would otherwise create a new
-# one on every release). Export reads the entitlements from this signature and
-# signs the app for the App Store in export_signed_ipa.
-#
-# CoffeeTimer has no capabilities, so the App ID entitlements below are all it
-# needs. If you add a capability (push, App Groups, iCloud ...), add its
-# entitlements here too, or the exported app will not have them.
+# Archives a Release build without signing, then signs it ad hoc. The runner
+# needs no development certificate this way (a fresh runner would otherwise
+# create a new one on every release).
 def archive_app(version, build)
-  FileUtils.rm_rf(archive_path)
-  FileUtils.mkdir_p(build_dir)
-  sh(
-    "xcodebuild", "archive",
-    "-project", PROJECT,
-    "-scheme", SCHEME,
-    "-configuration", "Release",
-    "-destination", "generic/platform=iOS",
-    "-archivePath", archive_path,
-    "-disableAutomaticPackageResolution",
-    "MARKETING_VERSION=#{version}",
-    "CURRENT_PROJECT_VERSION=#{build}",
-    "CODE_SIGNING_ALLOWED=NO"
+  FileUtils.rm_rf(ARCHIVE_PATH)
+  build_app(
+    project: PROJECT,
+    scheme: SCHEME,
+    configuration: "Release",
+    destination: "generic/platform=iOS",
+    archive_path: ARCHIVE_PATH,
+    output_name: SCHEME,
+    buildlog_path: File.join(LOGS_PATH, "archive"),
+    disable_package_automatic_updates: true,
+    skip_package_dependencies_resolution: true,
+    disallow_xcodebuild_settings_lookup: true,
+    skip_profile_detection: true,
+    skip_codesigning: true,
+    skip_package_ipa: true,
+    xcargs: { MARKETING_VERSION: version, CURRENT_PROJECT_VERSION: build }
   )
+  sign_app_ad_hoc(app_path: File.join(ARCHIVE_PATH, "Products", "Applications", "CoffeeTimer.app"))
 
-  app = File.join(archive_path, "Products", "Applications", "CoffeeTimer.app")
-  entitlements = File.join(build_dir, "CoffeeTimer.entitlements")
-  File.write(entitlements, <<~PLIST)
-    <?xml version="1.0" encoding="UTF-8"?>
-    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-    <plist version="1.0">
-    <dict>
-      <key>application-identifier</key>
-      <string>#{TEAM_ID}.#{APP_IDENTIFIER}</string>
-      <key>com.apple.developer.team-identifier</key>
-      <string>#{TEAM_ID}</string>
-      <key>get-task-allow</key>
-      <false/>
-    </dict>
-    </plist>
-  PLIST
-  sh("codesign", "--force", "--sign", "-", "--timestamp=none", "--generate-entitlement-der", "--entitlements", entitlements, app)
-  sh("codesign", "--verify", "--deep", "--strict", app)
-
-  info_plist = File.join(app, "Info.plist")
-  archived_version = sh("/usr/libexec/PlistBuddy", "-c", "Print :CFBundleShortVersionString", info_plist, log: false).strip
-  archived_build = sh("/usr/libexec/PlistBuddy", "-c", "Print :CFBundleVersion", info_plist, log: false).strip
-  unless archived_version == version && archived_build == build.to_s
-    UI.user_error!("Archive has version #{archived_version} (#{archived_build}), expected #{version} (#{build})")
+  archived = get_info_plist_value(path: File.join(ARCHIVE_PATH, "Info.plist"), key: "ApplicationProperties")
+  unless archived.to_h.values_at("CFBundleShortVersionString", "CFBundleVersion") == [version, build]
+    UI.user_error!("The archive is not version #{version} (#{build}): #{archived}")
   end
-  UI.success("Archived CoffeeTimer #{archived_version} (#{archived_build}) at #{archive_path}")
 end
 
 # Exports an App Store .ipa. Xcode signs it with a cloud-managed Apple
 # Distribution certificate and an App Store profile it creates or downloads,
-# using the App Store Connect API key.
-def export_signed_ipa(key)
-  export_path = File.join(build_dir, "export")
-  FileUtils.rm_rf(export_path)
-  options_path = File.join(build_dir, "ExportOptions.plist")
-  File.write(options_path, <<~PLIST)
-    <?xml version="1.0" encoding="UTF-8"?>
-    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-    <plist version="1.0">
-    <dict>
-      <key>method</key>
-      <string>app-store-connect</string>
-      <key>destination</key>
-      <string>export</string>
-      <key>teamID</key>
-      <string>#{TEAM_ID}</string>
-      <key>signingStyle</key>
-      <string>automatic</string>
-      <key>manageAppVersionAndBuildNumber</key>
-      <false/>
-      <key>uploadSymbols</key>
-      <true/>
-    </dict>
-    </plist>
-  PLIST
-
-  sh(
-    "xcodebuild", "-exportArchive",
-    "-archivePath", archive_path,
-    "-exportPath", export_path,
-    "-exportOptionsPlist", options_path,
-    "-allowProvisioningUpdates",
-    "-authenticationKeyPath", key[:key_filepath],
-    "-authenticationKeyID", key[:key_id],
-    "-authenticationKeyIssuerID", key[:issuer_id]
+# using the App Store Connect API key. xcodebuild takes that key only as a file.
+def export_signed_ipa(key_id:, issuer_id:, key_base64:)
+  key_path = File.join(BUILD_DIR, "release", "asc-api-key.p8")
+  write_base64_file(content_base64: key_base64, path: key_path)
+  build_app(
+    project: PROJECT,
+    scheme: SCHEME,
+    destination: "generic/platform=iOS",
+    skip_build_archive: true,
+    archive_path: ARCHIVE_PATH,
+    output_directory: File.join(BUILD_DIR, "release", "export"),
+    output_name: SCHEME,
+    skip_package_dependencies_resolution: true,
+    disallow_xcodebuild_settings_lookup: true,
+    skip_profile_detection: true,
+    export_options: {
+      method: "app-store-connect",
+      destination: "export",
+      teamID: CredentialsManager::AppfileConfig.try_fetch_value(:team_id),
+      signingStyle: "automatic",
+      manageAppVersionAndBuildNumber: false,
+      uploadSymbols: true
+    },
+    export_xcargs: [
+      "-allowProvisioningUpdates",
+      "-authenticationKeyPath", key_path,
+      "-authenticationKeyID", key_id,
+      "-authenticationKeyIssuerID", issuer_id
+    ].shelljoin
   )
-
-  ipa = Dir[File.join(export_path, "*.ipa")].first
-  UI.user_error!("Export produced no .ipa in #{export_path}") if ipa.nil?
-  ipa
-end
-
-# Fails when App Store Connect already holds a review submission that the
-# submit step would trip over, before a build number is used up. A rejected
-# submission stays "in progress" (Unresolved Issues), and a submission that
-# failed half way stays "ready for review" with the version in it. deliver
-# refuses to submit in both cases.
-def ensure_no_open_review_submission
-  app = Spaceship::ConnectAPI::App.find(APP_IDENTIFIER)
-  UI.user_error!("App Store Connect has no app with bundle ID #{APP_IDENTIFIER}") if app.nil?
-  platform = Spaceship::ConnectAPI::Platform::IOS
-
-  blocking = app.get_in_progress_review_submissions(platform: platform).reject(&:items_only?)
-  unless blocking.empty?
-    states = blocking.map(&:state).uniq.join(", ")
-    UI.user_error!("App Store Connect has a review submission in progress (#{states}). " \
-                   "Remove it in App Store Connect (App Review > Submissions) and run the workflow again; see docs/release.md.")
-  end
-
-  ready = app.get_ready_review_submission(platform: platform, includes: "items")
-  if ready && !ready.items.to_a.empty?
-    UI.user_error!("App Store Connect has an unsent review submission with items in it. " \
-                   "Remove it in App Store Connect (App Review > Submissions) and run the workflow again; see docs/release.md.")
-  end
-end
-
-# Passes a value to later workflow steps and jobs. No-op outside GitHub Actions.
-def set_github_output(name, value)
-  output = ENV["GITHUB_OUTPUT"]
-  return if output.to_s.empty?
-  File.open(output, "a") { |file| file.puts("#{name}=#{value}") }
+ensure
+  FileUtils.rm_f(key_path)
 end
 
 platform :ios do
-  desc "Print the App Store What's New text for a version. Needs no App Store Connect access."
+  desc "Build the app and run the unit tests on a simulator. Needs no secrets."
+  desc "Options: simulator (default iPhone 17) and os (default: the newest installed iOS)."
+  lane :checks do |options|
+    use_pinned_xcode
+    install_firebase_config(placeholder: FIREBASE_PLACEHOLDER, destination: FIREBASE_CONFIG)
+
+    # Build before any simulator runs: a booted one starves the hosted runner
+    # (actions/runner-images#15553), and builds then crawl.
+    run_tests(
+      **test_options(step: "build", minutes: 30),
+      build_for_testing: true,
+      destination: "generic/platform=iOS Simulator",
+      xcargs: "CODE_SIGNING_ALLOWED=NO"
+    )
+
+    begin
+      udid = boot_simulator(
+        name: options[:simulator] || "iPhone 17",
+        os_version: (options[:os] || (CI_SIMULATOR_OS if is_ci))&.to_s
+      )
+
+      # The limits are generous on purpose. The tests take seconds, but the
+      # simulator can starve the runner again while they run: one run needed 24
+      # minutes with every test passing. Hang diagnostics would only add load.
+      results_path = File.join(BUILD_DIR, "TestResults.xcresult")
+      FileUtils.rm_rf(results_path)
+      run_tests(
+        **test_options(step: "test", minutes: 45),
+        test_without_building: true,
+        destination: "platform=iOS Simulator,id=#{udid}",
+        parallel_testing: false,
+        collect_test_diagnostics: "never",
+        result_bundle_path: results_path,
+        xcargs: "-test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 900"
+      )
+    ensure
+      # A running simulator can stall everything that comes after the tests.
+      stop_simulator
+    end
+  end
+
+  desc "Print the App Store What's New text for a version."
   lane :whats_new do |options|
     version = validated_version(options[:version])
     text = whats_new_text(version)
@@ -217,43 +204,57 @@ platform :ios do
     archive_app(validated_version(options[:version]), validated_build(options[:build]))
   end
 
+  desc "Check the inputs of a release before anything is built. Runs on Linux too."
+  lane :validate_release do |options|
+    ensure_git_branch(branch: "^main$")
+    validated_release_mode(options[:release_mode])
+    whats_new_text(validated_version(options[:version]))
+  end
+
   desc "Build, upload and submit a version for App Store review. Run only by the release workflow."
   lane :release do |options|
+    # Fail on wrong inputs before anything talks to App Store Connect.
+    validate_release(options)
     version = validated_version(options[:version])
-    release_mode = (options[:release_mode] || "automatic").to_s
-    UI.user_error!("release_mode must be one of #{RELEASE_MODES.join(', ')}") unless RELEASE_MODES.include?(release_mode)
-
-    # Fail on missing release notes before anything talks to App Store Connect.
+    release_mode = validated_release_mode(options[:release_mode])
     notes = whats_new_text(version)
 
-    key_settings = asc_key_settings
+    use_pinned_xcode
+    key = {
+      key_id: take_secret("ASC_KEY_ID"),
+      issuer_id: take_secret("ASC_ISSUER_ID"),
+      key_base64: take_secret("ASC_KEY_P8_BASE64")
+    }
+    firebase_config = take_secret("GOOGLE_SERVICE_INFO_PLIST_BASE64")
     api_key = app_store_connect_api_key(
-      key_id: key_settings[:key_id],
-      issuer_id: key_settings[:issuer_id],
-      key_filepath: key_settings[:key_filepath],
+      key_id: key[:key_id],
+      issuer_id: key[:issuer_id],
+      key_content: key[:key_base64],
+      is_key_content_base64: true,
       in_house: false
     )
 
     ensure_no_open_review_submission
 
-    latest = latest_testflight_build_number(
+    build = (latest_testflight_build_number(
       api_key: api_key,
-      app_identifier: APP_IDENTIFIER,
       version: version,
       initial_build_number: 0
-    )
-    build = latest.to_i + 1
+    ).to_i + 1).to_s
     UI.important("Releasing CoffeeTimer #{version} (#{build})")
-    set_github_output("build", build)
 
-    archive_app(version, build)
-    ipa = export_signed_ipa(key_settings)
+    install_firebase_config(content_base64: firebase_config, destination: FIREBASE_CONFIG)
+    begin
+      archive_app(version, build)
+    ensure
+      FileUtils.rm_f(FIREBASE_CONFIG)
+    end
+    ipa = export_signed_ipa(**key)
 
     # Uploads the build and waits until App Store Connect has processed it.
     # It is not sent to any TestFlight testers.
     upload_to_testflight(
       api_key: api_key,
-      app_identifier: APP_IDENTIFIER,
       ipa: ipa,
       skip_waiting_for_build_processing: false,
       skip_submission: true,
@@ -263,19 +264,16 @@ platform :ios do
     # Creates or updates the App Store version, sets What's New for every
     # language of the app and submits the version for review. No screenshots
     # and no other metadata are uploaded: the metadata folder is empty.
-    empty_metadata = Dir.mktmpdir("coffeetimer-metadata")
-    empty_screenshots = Dir.mktmpdir("coffeetimer-screenshots")
     upload_to_app_store(
       api_key: api_key,
-      app_identifier: APP_IDENTIFIER,
       platform: "ios",
       app_version: version,
-      build_number: build.to_s,
+      build_number: build,
       skip_binary_upload: true,
       skip_screenshots: true,
       skip_app_version_update: false,
-      metadata_path: empty_metadata,
-      screenshots_path: empty_screenshots,
+      metadata_path: Dir.mktmpdir("coffeetimer-metadata"),
+      screenshots_path: Dir.mktmpdir("coffeetimer-screenshots"),
       release_notes: { "default" => notes },
       submit_for_review: true,
       automatic_release: release_mode == "automatic",
@@ -285,7 +283,15 @@ platform :ios do
       force: true
     )
 
-    set_github_output("tag", "#{version}(#{build})")
+    set_ci_output(name: "tag", value: "#{version}(#{build})")
     UI.success("Submitted CoffeeTimer #{version} (#{build}) for review, release mode: #{release_mode}")
+  end
+
+  desc "Tag the current commit as a release and push the tag. Run only by the release workflow."
+  lane :tag do |options|
+    name = options[:name].to_s
+    UI.user_error!("Unexpected tag name '#{name}'") unless name.match?(/\A\d+\.\d+\.\d+\([1-9]\d*\)\z/)
+    add_git_tag(tag: name, message: "CoffeeTimer #{name}")
+    push_git_tags(tag: name)
   end
 end

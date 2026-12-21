@@ -1,4 +1,4 @@
 source "https://rubygems.org"
 
-# Release tooling for .github/workflows/release.yml, which the maintainer runs.
+# fastlane runs the checks and the releases; see fastlane/Fastfile.
 gem "fastlane", "2.243.0"

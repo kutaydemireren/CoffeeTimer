@@ -1,4 +1,4 @@
-# Builds the app and runs the unit tests on a simulator.
+# Builds the app and runs the unit tests on a simulator (fastlane `checks`).
 # Uses no secrets: Firebase gets a placeholder configuration file.
 name: Checks
 
@@ -17,115 +17,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # Pinned so a runner image update cannot change the toolchain under us.
-  XCODE_APP: /Applications/Xcode_26.6.app
-  SIMULATOR_NAME: iPhone 17
-  SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
+  FASTLANE_SKIP_UPDATE_CHECK: "1"
+  FASTLANE_HIDE_CHANGELOG: "1"
+  FASTLANE_OPT_OUT_USAGE: "1"
 
 jobs:
   test:
     name: Unit tests
     runs-on: macos-26
     timeout-minutes: 90
+    env:
+      LC_ALL: en_US.UTF-8
+      LANG: en_US.UTF-8
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Select Xcode
-        run: |
-          sudo xcode-select --switch "$XCODE_APP"
-          xcodebuild -version
-
-      - name: Add placeholder Firebase configuration
-        run: cp .github/ci/GoogleService-Info-placeholder.plist CoffeeTimer/iOS/Resources/GoogleService-Info.plist
+      - name: Set up Ruby and fastlane
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
 
       - name: Cache Swift packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/spm
+          path: build/spm
           key: spm-${{ runner.os }}-${{ hashFiles('CoffeeTimer.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
 
-      # Build before any simulator runs. On the hosted macOS runners a booted
-      # simulator loads the 3-CPU machine very hard for its first minutes
-      # (actions/runner-images#15553), and builds then crawl or the runner
-      # stops answering.
-      - name: Build for testing
-        timeout-minutes: 30
-        run: |
-          set -o pipefail
-          xcodebuild build-for-testing \
-            -project CoffeeTimer.xcodeproj \
-            -scheme CoffeeTimer \
-            -destination "generic/platform=iOS Simulator" \
-            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
-            -disableAutomaticPackageResolution \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$RUNNER_TEMP/build.log" | grep --line-buffered -E "error:|\*\* " || true
-          grep -q "\*\* TEST BUILD SUCCEEDED \*\*" "$RUNNER_TEMP/build.log"
-
-      - name: Boot simulator
-        timeout-minutes: 20
-        run: |
-          udid=$(xcrun simctl list devices available -j | python3 -c '
-          import json, os, sys
-          name, runtime = os.environ["SIMULATOR_NAME"], os.environ["SIMULATOR_RUNTIME"]
-          devices = json.load(sys.stdin)["devices"].get(runtime, [])
-          print(next((d["udid"] for d in devices if d["name"] == name), ""))')
-          if [[ -z "$udid" ]]; then
-            echo "::error::No $SIMULATOR_NAME simulator for $SIMULATOR_RUNTIME on this runner"
-            xcrun simctl list devices available
-            exit 1
-          fi
-          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          # Wait for the boot load to settle before testing (at most 12 minutes).
-          # It peaks in the hundreds. Tests started at a load near 50 took
-          # 16 minutes; started near 30 they took 2.
-          for _ in $(seq 1 24); do
-            load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
-            echo "1-minute load average: $load"
-            if (( load < 30 )); then
-              break
-            fi
-            sleep 30
-          done
-
-      # The limits are generous on purpose. The tests take seconds, but the
-      # simulator can starve the runner again while they run (same issue as
-      # above): one run needed 24 minutes with every test passing. Hang
-      # diagnostics would only add load, so they are off.
-      - name: Run unit tests
-        timeout-minutes: 45
-        run: |
-          set -o pipefail
-          xcodebuild test-without-building \
-            -project CoffeeTimer.xcodeproj \
-            -scheme CoffeeTimer \
-            -destination "id=$SIMULATOR_UDID" \
-            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
-            -disableAutomaticPackageResolution \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 600 \
-            -maximum-test-execution-time-allowance 900 \
-            -collect-test-diagnostics never \
-            -resultBundlePath "$RUNNER_TEMP/TestResults.xcresult" \
-            2>&1 | tee "$RUNNER_TEMP/test.log"
-
-      # A running simulator keeps the runner so busy that the post-job
-      # steps can stall until the job times out. Kill it as soon as the
-      # tests are done: a clean "simctl shutdown" needs the starved
-      # simulator to cooperate and has hung here. Clean-up never fails the job.
-      - name: Kill simulator
-        if: ${{ always() && env.SIMULATOR_UDID != '' }}
-        continue-on-error: true
-        timeout-minutes: 2
-        run: pkill -9 -f "launchd_sim.*$SIMULATOR_UDID" || true
+      - name: Build and test
+        run: bundle exec fastlane checks
 
       - name: Upload logs and test results
         if: ${{ !success() }}
@@ -133,8 +56,7 @@ jobs:
         with:
           name: test-results
           path: |
-            ${{ runner.temp }}/TestResults.xcresult
-            ${{ runner.temp }}/build.log
-            ${{ runner.temp }}/test.log
+            build/TestResults.xcresult
+            build/logs
           if-no-files-found: ignore
           retention-days: 7
