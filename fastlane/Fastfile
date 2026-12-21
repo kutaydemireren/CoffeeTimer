@@ -1,5 +1,6 @@
 # Release lanes for CoffeeTimer. The release workflow
-# (.github/workflows/release.yml) runs `release`; docs/release.md explains it.
+# (.github/workflows/release.yml) runs `release`. The maintainer
+# runs that workflow; the runbook is kept outside this repository.
 #
 # Lanes that need no App Store Connect access, for checking things locally:
 #   bundle exec fastlane ios whats_new version:1.2.0

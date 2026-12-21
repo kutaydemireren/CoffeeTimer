@@ -96,3 +96,6 @@ GoogleService-Info.plist
 fastlane/README.md
 # Gems installed by bundler (CI)
 vendor/bundle/
+
+# Local agent instructions
+CLAUDE.local.md

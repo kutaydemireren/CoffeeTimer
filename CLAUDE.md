@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+Maintainer and product docs are kept outside this repo; if a `CLAUDE.local.md` exists next to this file, read it first.
+
 ## Project
 
 CoffeeTimer is a free, open-source iOS brewing timer (SwiftUI, iOS 26+, Swift 5) that walks the user through a brew step by step. It ships built-in brew methods (V60, Chemex, AeroPress, French Press, ...), custom recipes and methods, and a coffee/water ratio calculator. It is published on the App Store. Default branch is `main`; `develop` also exists.
@@ -40,9 +42,9 @@ Brew methods and their step-by-step instructions are remote JSON, not bundled co
 - DEBUG builds fetch them from `raw.githubusercontent.com/.../main/data/v0/...`, so they read whatever is on `main` on GitHub. Release builds fetch from Firebase Hosting (`data/public/v0/...`). See `GetBrewMethodsRequest` and `FetchRecipeInstructionsRequest`.
 - `data/public/` is the Firebase Hosting site (coffeetimer.app). Besides the JSON it holds the privacy policy and support pages, including pages for the separate CookingTimer app.
 
-The App Store review prompt (when it is asked, the rules and why) is documented in [docs/review-prompt.md](docs/review-prompt.md).
+`ReviewPromptPolicy` (`CoffeeTimer/ReviewPrompt`) decides when the app may ask for an App Store review. The system prompt itself is requested in `iOS/ViewModifiers/View+ReviewPrompt.swift`.
 
-The accepted design for creating a custom brew method (flow, decisions, engine mapping, components to reuse) is in [docs/custom-method-creation.md](docs/custom-method-creation.md). The method editor works in grams for a reference dose (`BrewMethod/Editor`, `Scene/MethodEditor`) and saves the same `put` / `message` / `pause` instruction steps the brew engine already runs; the page lists the choices it made.
+The custom method editor lives in `BrewMethod/Editor` (draft model and compiler) and `Scene/MethodEditor` (views). It works in grams for a reference dose and saves the same `put` / `message` / `pause` instruction steps the brew engine already runs.
 
 App startup (`CoffeeTimerApp` → `AppDelegate`) runs `AppInitializerImp` first. It applies `Migration`s through `MigrationRunnerImp`, which stores completed migration versions in `UserDefaults`, and only then configures Firebase. To change the persisted recipe format, add a new `Migration` with a higher `version` and register it in `AppInitializer.swift`.
 
@@ -56,7 +58,8 @@ App startup (`CoffeeTimerApp` → `AppDelegate`) runs `AppInitializerImp` first.
 ## Guardrails
 
 - This is a public open-source repository. Never commit anything private: keys, `GoogleService-Info.plist`, personal data or internal notes.
-- Releases go through the Release workflow, described in [docs/release.md](docs/release.md). Agents may edit the pipeline files (`.github/workflows`, `fastlane`, `Gemfile`, `Gemfile.lock`), but never run the release workflow, never call App Store Connect or TestFlight, and never handle signing assets or secrets.
+- Repo docs hold only what someone who clones the repo needs to build, run, test or contribute to the code. Product, distribution, marketing, growth and maintainer-local notes never go in the repo, because it is public.
+- Releases go through the Release workflow, which the maintainer runs; the runbook is kept outside this repo. Agents may edit the pipeline files (`.github/workflows`, `fastlane`, `Gemfile`, `Gemfile.lock`), but never run the release workflow, never call App Store Connect or TestFlight, and never handle signing assets or secrets.
 - Never run `firebase deploy` (from `data/`): it publishes the live brew data and website.
 - Edits to `data/v0` take effect for every DEBUG build once they reach `main` on GitHub. Keep the JSON schema backward compatible with the shipped app.
 

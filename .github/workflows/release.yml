@@ -1,6 +1,6 @@
 # Builds a version of CoffeeTimer, uploads it to App Store Connect, submits it
 # for App Store review and tags the commit. Run it by hand from the Actions tab
-# on main. docs/release.md explains the setup and how to recover from a failure.
+# on main. The maintainer runs it; the runbook is kept outside this repository.
 name: Release
 
 on:
