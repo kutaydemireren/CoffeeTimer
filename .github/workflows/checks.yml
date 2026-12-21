@@ -102,6 +102,8 @@ jobs:
             -project CoffeeTimer.xcodeproj \
             -scheme CoffeeTimer \
             -destination "id=$SIMULATOR_UDID" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+            -disableAutomaticPackageResolution \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
