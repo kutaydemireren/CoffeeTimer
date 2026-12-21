@@ -26,7 +26,7 @@ jobs:
   test:
     name: Unit tests
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,8 +94,12 @@ jobs:
             sleep 30
           done
 
+      # The limits are generous on purpose. The tests take seconds, but the
+      # simulator can starve the runner again while they run (same issue as
+      # above): one run needed 24 minutes with every test passing. Hang
+      # diagnostics would only add load, so they are off.
       - name: Run unit tests
-        timeout-minutes: 20
+        timeout-minutes: 45
         run: |
           set -o pipefail
           xcodebuild test-without-building \
@@ -107,8 +111,9 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 60 \
-            -maximum-test-execution-time-allowance 300 \
+            -default-test-execution-time-allowance 600 \
+            -maximum-test-execution-time-allowance 900 \
+            -collect-test-diagnostics never \
             -resultBundlePath "$RUNNER_TEMP/TestResults.xcresult" \
             2>&1 | tee "$RUNNER_TEMP/test.log"
 
