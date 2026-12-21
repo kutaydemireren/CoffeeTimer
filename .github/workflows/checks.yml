@@ -79,9 +79,9 @@ jobs:
             xcrun simctl list devices available
             exit 1
           fi
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b
-          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
           # Wait for the boot load to settle before testing (at most 12 minutes).
           # It peaks in the hundreds. Tests started at a load near 50 took
           # 16 minutes; started near 30 they took 2.
@@ -118,12 +118,14 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/test.log"
 
       # A running simulator keeps the runner so busy that the post-job
-      # steps can stall until the job times out. Stop it as soon as the
-      # tests are done.
-      - name: Shut down simulator
-        if: always()
-        timeout-minutes: 5
-        run: xcrun simctl shutdown all || true
+      # steps can stall until the job times out. Kill it as soon as the
+      # tests are done: a clean "simctl shutdown" needs the starved
+      # simulator to cooperate and has hung here. Clean-up never fails the job.
+      - name: Kill simulator
+        if: ${{ always() && env.SIMULATOR_UDID != '' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        run: pkill -9 -f "launchd_sim.*$SIMULATOR_UDID" || true
 
       - name: Upload logs and test results
         if: ${{ !success() }}
