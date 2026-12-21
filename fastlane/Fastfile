@@ -60,10 +60,12 @@ def whats_new_text(version)
 end
 
 # Removes a secret from the environment, so xcodebuild and the build scripts of
-# third-party packages don't inherit it.
+# third-party packages don't inherit it. Drops the whitespace around it, which a
+# pasted secret easily picks up.
 def take_secret(name)
-  ensure_env_vars(env_vars: [name])
-  ENV.delete(name)
+  value = ENV.delete(name).to_s.strip
+  UI.user_error!("The environment variable #{name} is missing or empty") if value.empty?
+  value
 end
 
 # What the build and the test step have in common. They pass the project
@@ -243,7 +245,11 @@ platform :ios do
     ).to_i + 1).to_s
     UI.important("Releasing CoffeeTimer #{version} (#{build})")
 
-    install_firebase_config(content_base64: firebase_config, destination: FIREBASE_CONFIG)
+    install_firebase_config(
+      content_base64: firebase_config,
+      placeholder: FIREBASE_PLACEHOLDER,
+      destination: FIREBASE_CONFIG
+    )
     begin
       archive_app(version, build)
     ensure
@@ -289,9 +295,10 @@ platform :ios do
 
   desc "Tag the current commit as a release and push the tag. Run only by the release workflow."
   lane :tag do |options|
+    token = take_secret("GITHUB_TOKEN")
     name = options[:name].to_s
     UI.user_error!("Unexpected tag name '#{name}'") unless name.match?(/\A\d+\.\d+\.\d+\([1-9]\d*\)\z/)
     add_git_tag(tag: name, message: "CoffeeTimer #{name}")
-    push_git_tags(tag: name)
+    push_tag_with_token(tag: name, token: token)
   end
 end

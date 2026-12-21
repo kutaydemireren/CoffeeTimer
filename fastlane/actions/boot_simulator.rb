@@ -19,7 +19,7 @@ module Fastlane
 
         # Set before booting, so that stop_simulator also cleans up a boot that hangs.
         lane_context[SharedValues::BOOTED_SIMULATOR_UDID] = device.udid
-        Actions.sh("xcrun", "simctl", "boot", device.udid)
+        Actions.sh(*TimeLimit.prefix(params[:boot_timeout]), "xcrun", "simctl", "boot", device.udid)
         Actions.sh(*TimeLimit.prefix(params[:boot_timeout]), "xcrun", "simctl", "bootstatus", device.udid, "-b")
         wait_for_load(params[:max_load], params[:load_timeout])
         device.udid
@@ -68,9 +68,9 @@ module Fastlane
                                        type: String,
                                        optional: true),
           FastlaneCore::ConfigItem.new(key: :boot_timeout,
-                                       description: "Seconds the boot may take",
+                                       description: "Seconds each boot command (boot, bootstatus) may take",
                                        type: Integer,
-                                       default_value: 8 * 60),
+                                       default_value: 15 * 60),
           FastlaneCore::ConfigItem.new(key: :max_load,
                                        description: "Go on once the 1-minute load average is below this. " \
                                                     "Tests started at a load near 50 took 16 minutes; started near 30 they took 2",

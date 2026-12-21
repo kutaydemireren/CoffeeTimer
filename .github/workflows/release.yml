@@ -114,15 +114,22 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Ruby and fastlane
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: "3.4"
           bundler-cache: true
+          # The default is this job's write token, which `bundle install` would
+          # inherit as INPUT_TOKEN.
+          token: ""
 
       - name: Create and push the tag
         env:
+          # Only this step gets the write token. The lane uses it for the push.
+          GITHUB_TOKEN: ${{ github.token }}
           TAG: ${{ needs.release.outputs.tag }}
           GIT_COMMITTER_NAME: github-actions[bot]
           GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
