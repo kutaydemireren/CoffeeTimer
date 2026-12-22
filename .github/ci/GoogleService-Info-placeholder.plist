@@ -4,7 +4,7 @@
   Placeholder Firebase configuration for CI test builds (.github/workflows/checks.yml).
   Every value is fake and points at no Firebase project. The values only have
   the shape FirebaseApp.configure() expects, so the app starts in tests.
-  Release builds use the real file from the GOOGLE_SERVICE_INFO_PLIST_BASE64 secret.
+  Release builds use the real file, which is never committed.
 -->
 <plist version="1.0">
 <dict>
