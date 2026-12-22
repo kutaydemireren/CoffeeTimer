@@ -6,6 +6,8 @@ module Fastlane
       RELEASE_NOTES = "en-US/release_notes.txt"
       # App Store Connect limit for the "What's New" text.
       MAX_LENGTH = 4000
+      # Release tags look like 1.2.0(1): the version and the build number.
+      RELEASE_TAG = /\A(\d+\.\d+\.\d+)\(\d+\)\z/
 
       def self.run(params)
         folder = params[:metadata_path]
@@ -20,13 +22,22 @@ module Fastlane
         others = Dir.glob("**/*", base: folder).select { |name| File.file?(File.join(folder, name)) } - [RELEASE_NOTES]
         UI.user_error!("Only #{RELEASE_NOTES} may be in #{folder}, found: #{others.join(', ')}") if others.any?
 
-        check_changed(path, params[:since_tag])
+        check_changed(path, previous_release_tag(File.dirname(path), params[:version]))
         UI.success("Release notes are ready (#{text.length} characters)")
       end
 
+      # The latest release tag of another version. Tags of the same version don't
+      # count: a rejected version may be submitted again with the same text.
+      # last_git_tag can't leave tags out.
+      def self.previous_release_tag(folder, version)
+        output, status = Open3.capture2e("git", "tag", "--list", "--sort=-creatordate", chdir: folder)
+        UI.user_error!("Could not list the git tags: #{output}") unless status.success?
+        output.lines(chomp: true).find { |tag| (match = RELEASE_TAG.match(tag)) && match[1] != version }
+      end
+
       def self.check_changed(path, tag)
-        if tag.to_s.empty?
-          UI.important("No release tag found, so not checking that the release notes changed")
+        if tag.nil?
+          UI.important("No release tag of another version found, so not checking that the release notes changed")
           return
         end
 
@@ -44,7 +55,7 @@ module Fastlane
       end
 
       def self.details
-        "The text must exist, fit the App Store limit, differ from the last release and be the only file in the metadata folder."
+        "The text must exist, fit the App Store limit, differ from the last release of another version and be the only file in the metadata folder."
       end
 
       def self.available_options
@@ -52,10 +63,9 @@ module Fastlane
           FastlaneCore::ConfigItem.new(key: :metadata_path,
                                        description: "The metadata folder that upload_to_app_store reads",
                                        type: String),
-          FastlaneCore::ConfigItem.new(key: :since_tag,
-                                       description: "The latest release tag. Without it, the check for changes is skipped",
-                                       type: String,
-                                       optional: true)
+          FastlaneCore::ConfigItem.new(key: :version,
+                                       description: "The version to release, for example 1.2.0",
+                                       type: String)
         ]
       end
 

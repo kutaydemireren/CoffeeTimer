@@ -34,8 +34,6 @@ RELEASE_MODES = %w[automatic manual].freeze
 # Holds only en-US/release_notes.txt, the What's New text of the next version.
 # "default" links to en-US, so every language of the app gets the same text.
 METADATA_PATH = File.join(ROOT, "fastlane", "metadata")
-# Release tags look like 1.2.0(1).
-RELEASE_TAG_PATTERN = "[0-9]*.[0-9]*.[0-9]*([0-9]*)"
 
 def use_pinned_xcode
   xcodes(select_for_current_build_only: true) if is_ci
@@ -187,11 +185,7 @@ platform :ios do
   lane :validate_release do |options|
     ensure_git_branch(branch: "^main$")
     validated_release_mode(options[:release_mode])
-    validated_version(options[:version])
-    check_release_notes(
-      metadata_path: METADATA_PATH,
-      since_tag: last_git_tag(pattern: RELEASE_TAG_PATTERN)
-    )
+    check_release_notes(metadata_path: METADATA_PATH, version: validated_version(options[:version]))
   end
 
   desc "Build, upload and submit a version for App Store review. Run only by the release workflow."

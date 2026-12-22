@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # validate_release compares the release notes with the latest tag.
+          # validate_release compares the release notes with an earlier release tag.
           fetch-depth: 0
 
       - name: Set up Ruby and fastlane
@@ -87,7 +87,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # validate_release compares the release notes with the latest tag.
+          # validate_release compares the release notes with an earlier release tag.
           fetch-depth: 0
 
       - name: Set up Ruby and fastlane
