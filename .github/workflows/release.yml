@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to release, for example 1.2.0. docs/release-notes/<version>.md must exist on main.
+        description: Version to release, for example 1.2.0. fastlane/metadata/en-US/release_notes.txt on main must hold its What's New text.
         required: true
         type: string
       release_mode:
@@ -44,6 +44,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # validate_release compares the release notes with the latest tag.
+          fetch-depth: 0
 
       - name: Set up Ruby and fastlane
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
@@ -85,6 +87,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # validate_release compares the release notes with the latest tag.
+          fetch-depth: 0
 
       - name: Set up Ruby and fastlane
         uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
