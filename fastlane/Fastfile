@@ -1,0 +1,288 @@
+# The entry point for CoffeeTimer's checks and releases. The GitHub workflows
+# only set up the machine and call one of these lanes.
+#
+# Steps use fastlane's built-in actions. Anything they can't do is a custom
+# action in fastlane/actions, not inline code here.
+#
+# Lanes that need no App Store Connect access:
+#   bundle exec fastlane checks
+#   bundle exec fastlane whats_new version:1.2.0
+#   bundle exec fastlane archive version:1.2.0 build:1
+
+require "fileutils"
+require "shellwords"
+require_relative "helper/time_limit"
+
+default_platform(:ios)
+
+ROOT = File.expand_path("..", __dir__)
+PROJECT = File.join(ROOT, "CoffeeTimer.xcodeproj")
+SCHEME = "CoffeeTimer"
+FIREBASE_CONFIG = File.join(ROOT, "CoffeeTimer", "iOS", "Resources", "GoogleService-Info.plist")
+FIREBASE_PLACEHOLDER = File.join(ROOT, ".github", "ci", "GoogleService-Info-placeholder.plist")
+
+# All work files go here (gitignored). checks.yml caches build/spm and uploads
+# build/logs and the test results when a run fails.
+BUILD_DIR = File.join(ROOT, "build")
+PACKAGES_PATH = File.join(BUILD_DIR, "spm")
+LOGS_PATH = File.join(BUILD_DIR, "logs")
+ARCHIVE_PATH = File.join(BUILD_DIR, "release", "CoffeeTimer.xcarchive")
+
+# Seconds xcodebuild may take to build and run the unit tests.
+CHECKS_TIME_LIMIT = 30 * 60
+RELEASE_MODES = %w[automatic manual].freeze
+
+def use_pinned_xcode
+  xcodes(select_for_current_build_only: true) if is_ci
+end
+
+def validated_version(value)
+  version = value.to_s.strip
+  UI.user_error!("Pass version:X.Y.Z (got '#{version}')") unless version.match?(/\A\d+\.\d+\.\d+\z/)
+  version
+end
+
+def validated_build(value)
+  build = value.to_s.strip
+  UI.user_error!("Pass build:N with N a positive whole number (got '#{build}')") unless build.match?(/\A[1-9]\d*\z/)
+  build
+end
+
+def validated_release_mode(value)
+  mode = (value || "automatic").to_s
+  UI.user_error!("release_mode must be one of #{RELEASE_MODES.join(', ')}") unless RELEASE_MODES.include?(mode)
+  mode
+end
+
+def whats_new_text(version)
+  read_whats_new(path: File.join(ROOT, "docs", "release-notes", "#{version}.md"))
+end
+
+# Removes a secret from the environment, so xcodebuild and the build scripts of
+# third-party packages don't inherit it. Drops the whitespace around it, which a
+# pasted secret easily picks up.
+def take_secret(name)
+  value = ENV.delete(name).to_s.strip
+  UI.user_error!("The environment variable #{name} is missing or empty") if value.empty?
+  value
+end
+
+# Archives a Release build without signing, then signs it ad hoc. The runner
+# needs no development certificate this way (a fresh runner would otherwise
+# create a new one on every release).
+def archive_app(version, build)
+  FileUtils.rm_rf(ARCHIVE_PATH)
+  build_app(
+    project: PROJECT,
+    scheme: SCHEME,
+    configuration: "Release",
+    destination: "generic/platform=iOS",
+    archive_path: ARCHIVE_PATH,
+    output_name: SCHEME,
+    buildlog_path: File.join(LOGS_PATH, "archive"),
+    disable_package_automatic_updates: true,
+    skip_package_dependencies_resolution: true,
+    disallow_xcodebuild_settings_lookup: true,
+    skip_profile_detection: true,
+    skip_codesigning: true,
+    skip_package_ipa: true,
+    xcargs: { MARKETING_VERSION: version, CURRENT_PROJECT_VERSION: build }
+  )
+  sign_app_ad_hoc(app_path: File.join(ARCHIVE_PATH, "Products", "Applications", "CoffeeTimer.app"))
+
+  archived = get_info_plist_value(path: File.join(ARCHIVE_PATH, "Info.plist"), key: "ApplicationProperties")
+  unless archived.to_h.values_at("CFBundleShortVersionString", "CFBundleVersion") == [version, build]
+    UI.user_error!("The archive is not version #{version} (#{build}): #{archived}")
+  end
+end
+
+# Exports an App Store .ipa. Xcode signs it with a cloud-managed Apple
+# Distribution certificate and an App Store profile it creates or downloads,
+# using the App Store Connect API key. xcodebuild takes that key only as a file.
+def export_signed_ipa(key_id:, issuer_id:, key_base64:)
+  key_path = File.join(BUILD_DIR, "release", "asc-api-key.p8")
+  write_base64_file(content_base64: key_base64, path: key_path)
+  build_app(
+    project: PROJECT,
+    scheme: SCHEME,
+    destination: "generic/platform=iOS",
+    skip_build_archive: true,
+    archive_path: ARCHIVE_PATH,
+    output_directory: File.join(BUILD_DIR, "release", "export"),
+    output_name: SCHEME,
+    skip_package_dependencies_resolution: true,
+    disallow_xcodebuild_settings_lookup: true,
+    skip_profile_detection: true,
+    export_options: {
+      method: "app-store-connect",
+      destination: "export",
+      teamID: CredentialsManager::AppfileConfig.try_fetch_value(:team_id),
+      signingStyle: "automatic",
+      manageAppVersionAndBuildNumber: false,
+      uploadSymbols: true
+    },
+    export_xcargs: [
+      "-allowProvisioningUpdates",
+      "-authenticationKeyPath", key_path,
+      "-authenticationKeyID", key_id,
+      "-authenticationKeyIssuerID", issuer_id
+    ].shelljoin
+  )
+ensure
+  FileUtils.rm_f(key_path)
+end
+
+platform :ios do
+  desc "Build the app and run the unit tests as a Mac Catalyst app. Needs no secrets."
+  desc "Option: simulator, for example \"iPhone 17\", to run them on an iOS simulator instead."
+  lane :checks do |options|
+    use_pinned_xcode
+    install_firebase_config(placeholder: FIREBASE_PLACEHOLDER, destination: FIREBASE_CONFIG)
+
+    # The tests run on the Mac itself, because a booted simulator starves the
+    # hosted runners until GitHub loses them (actions/runner-images#15553).
+    # The app target supports Mac Catalyst only in Debug, so releases don't change.
+    if options[:simulator]
+      destination = "platform=iOS Simulator,name=#{options[:simulator]}"
+      build_settings = { CODE_SIGNING_ALLOWED: "NO" }
+    else
+      destination = "platform=macOS,arch=arm64,variant=Mac Catalyst"
+      # Ad hoc signing needs no certificate or team.
+      build_settings = {
+        CODE_SIGN_IDENTITY: "-",
+        CODE_SIGN_STYLE: "Manual",
+        DEVELOPMENT_TEAM: "",
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
+      }
+    end
+
+    results_path = File.join(BUILD_DIR, "TestResults.xcresult")
+    FileUtils.rm_rf(results_path)
+    run_tests(
+      project: PROJECT,
+      scheme: SCHEME,
+      destination: destination,
+      derived_data_path: File.join(BUILD_DIR, "DerivedData"),
+      cloned_source_packages_path: PACKAGES_PATH,
+      disable_package_automatic_updates: true,
+      skip_package_dependencies_resolution: true,
+      disallow_xcodebuild_settings_lookup: true,
+      parallel_testing: false,
+      xcodebuild_command: (TimeLimit.prefix(CHECKS_TIME_LIMIT) + ["xcodebuild"]).shelljoin,
+      buildlog_path: File.join(LOGS_PATH, "checks"),
+      output_directory: File.join(BUILD_DIR, "test-output"),
+      output_types: "",
+      result_bundle_path: results_path,
+      xcargs: build_settings
+    )
+  end
+
+  desc "Print the App Store What's New text for a version."
+  lane :whats_new do |options|
+    version = validated_version(options[:version])
+    text = whats_new_text(version)
+    UI.success("What's New for #{version} (#{text.length} characters):")
+    puts(text)
+  end
+
+  desc "Archive a Release build and sign it ad hoc. Needs no App Store Connect access."
+  lane :archive do |options|
+    archive_app(validated_version(options[:version]), validated_build(options[:build]))
+  end
+
+  desc "Check the inputs of a release before anything is built. Runs on Linux too."
+  lane :validate_release do |options|
+    ensure_git_branch(branch: "^main$")
+    validated_release_mode(options[:release_mode])
+    whats_new_text(validated_version(options[:version]))
+  end
+
+  desc "Build, upload and submit a version for App Store review. Run only by the release workflow."
+  lane :release do |options|
+    # Fail on wrong inputs before anything talks to App Store Connect.
+    validate_release(options)
+    version = validated_version(options[:version])
+    release_mode = validated_release_mode(options[:release_mode])
+    notes = whats_new_text(version)
+
+    use_pinned_xcode
+    key = {
+      key_id: take_secret("ASC_KEY_ID"),
+      issuer_id: take_secret("ASC_ISSUER_ID"),
+      key_base64: take_secret("ASC_KEY_P8_BASE64")
+    }
+    firebase_config = take_secret("GOOGLE_SERVICE_INFO_PLIST_BASE64")
+    api_key = app_store_connect_api_key(
+      key_id: key[:key_id],
+      issuer_id: key[:issuer_id],
+      key_content: key[:key_base64],
+      is_key_content_base64: true,
+      in_house: false
+    )
+
+    ensure_no_open_review_submission
+
+    build = (latest_testflight_build_number(
+      api_key: api_key,
+      version: version,
+      initial_build_number: 0
+    ).to_i + 1).to_s
+    UI.important("Releasing CoffeeTimer #{version} (#{build})")
+
+    install_firebase_config(
+      content_base64: firebase_config,
+      placeholder: FIREBASE_PLACEHOLDER,
+      destination: FIREBASE_CONFIG
+    )
+    begin
+      archive_app(version, build)
+    ensure
+      FileUtils.rm_f(FIREBASE_CONFIG)
+    end
+    ipa = export_signed_ipa(**key)
+
+    # Uploads the build and waits until App Store Connect has processed it.
+    # It is not sent to any TestFlight testers.
+    upload_to_testflight(
+      api_key: api_key,
+      ipa: ipa,
+      skip_waiting_for_build_processing: false,
+      skip_submission: true,
+      distribute_external: false
+    )
+
+    # Creates or updates the App Store version, sets What's New for every
+    # language of the app and submits the version for review. No screenshots
+    # and no other metadata are uploaded: the metadata folder is empty.
+    upload_to_app_store(
+      api_key: api_key,
+      platform: "ios",
+      app_version: version,
+      build_number: build,
+      skip_binary_upload: true,
+      skip_screenshots: true,
+      skip_app_version_update: false,
+      metadata_path: Dir.mktmpdir("coffeetimer-metadata"),
+      screenshots_path: Dir.mktmpdir("coffeetimer-screenshots"),
+      release_notes: { "default" => notes },
+      submit_for_review: true,
+      automatic_release: release_mode == "automatic",
+      phased_release: false,
+      reset_ratings: false,
+      run_precheck_before_submit: false,
+      force: true
+    )
+
+    set_ci_output(name: "tag", value: "#{version}(#{build})")
+    UI.success("Submitted CoffeeTimer #{version} (#{build}) for review, release mode: #{release_mode}")
+  end
+
+  desc "Tag the current commit as a release and push the tag. Run only by the release workflow."
+  lane :tag do |options|
+    token = take_secret("GITHUB_TOKEN")
+    name = options[:name].to_s
+    UI.user_error!("Unexpected tag name '#{name}'") unless name.match?(/\A\d+\.\d+\.\d+\([1-9]\d*\)\z/)
+    add_git_tag(tag: name, message: "CoffeeTimer #{name}")
+    push_tag_with_token(tag: name, token: token)
+  end
+end

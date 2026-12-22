@@ -20,6 +20,7 @@ final class BrewQueueViewModelAnalyticsTests: XCTestCase {
         
         sut = BrewQueueViewModel(
             recipeRepository: mockRecipeRepository,
+            hapticGenerator: MockHapticGenerator(),
             analyticsTracker: mockAnalyticsTracker
         )
     }

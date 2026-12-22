@@ -8,7 +8,6 @@
 import Foundation
 
 /// A positive moment the app reports to the review prompt policy.
-/// See `docs/review-prompt.md` for why these moments were chosen.
 enum ReviewPromptEvent: Equatable {
     /// The user followed every step of a brew to the end.
     case brewCompleted(duration: TimeInterval)

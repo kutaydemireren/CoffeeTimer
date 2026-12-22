@@ -24,6 +24,7 @@ final class BrewQueueViewModelReviewPromptTests: XCTestCase {
 
         sut = BrewQueueViewModel(
             recipeRepository: mockRecipeRepository,
+            hapticGenerator: MockHapticGenerator(),
             analyticsTracker: mockAnalyticsTracker,
             reviewPromptPolicy: mockReviewPromptPolicy,
             dateProvider: mockDateProvider
