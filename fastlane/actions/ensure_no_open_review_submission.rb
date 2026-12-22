@@ -13,13 +13,13 @@ module Fastlane
         unless blocking.empty?
           states = blocking.map(&:state).uniq.join(", ")
           UI.user_error!("App Store Connect has a review submission in progress (#{states}). " \
-                         "Remove it in App Store Connect (App Review > Submissions) and run the workflow again.")
+                         "Remove it in App Store Connect (App Review > Submissions) and run the lane again.")
         end
 
         ready = app.get_ready_review_submission(platform: platform, includes: "items")
         if ready && !ready.items.to_a.empty?
           UI.user_error!("App Store Connect has an unsent review submission with items in it. " \
-                         "Remove it in App Store Connect (App Review > Submissions) and run the workflow again.")
+                         "Remove it in App Store Connect (App Review > Submissions) and run the lane again.")
         end
       end
 

@@ -94,8 +94,11 @@ GoogleService-Info.plist
 
 # fastlane: generated on every run
 fastlane/README.md
+# fastlane: local settings
+fastlane/.env*
 # Gems installed by bundler (CI)
 vendor/bundle/
 
 # Local agent instructions
 CLAUDE.local.md
+.claude/worktrees/

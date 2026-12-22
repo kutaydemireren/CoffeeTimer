@@ -1,0 +1,5 @@
+Creating your own brew methods is completely reworked. Start from scratch or copy a built-in method, then set each pour, wait and note in grams. The new editor shows how much water you have poured and when the brew ends, and you can try a method before you save it.
+
+After a brew, tap "Tweak this brew" to adjust the steps you just followed and save them as your own method.
+
+Also in this release: small text fixes in the brew steps. CoffeeTimer now needs iOS 26 or later.

@@ -34,12 +34,12 @@ xcodebuild test -project CoffeeTimer.xcodeproj -scheme CoffeeTimer \
 
 CI runs the tests as a Mac Catalyst app because a booted simulator overloads the hosted runners until GitHub loses them (actions/runner-images#15553). For that, the app target sets `SUPPORTS_MACCATALYST = YES` in the Debug configuration only. Release keeps `NO`, so the shipped app is iOS only. Code and tests therefore have to compile for Mac Catalyst too. For behavior that differs between iOS and Catalyst, also run the tests on a simulator.
 
-## Checks and releases
+## fastlane
 
-fastlane is the entry point for both, on CI and locally. The lanes are in `fastlane/Fastfile`; `bundle exec fastlane lanes` lists them.
+fastlane is the entry point for the checks, on CI and locally. The lanes are in `fastlane/Fastfile`; `bundle exec fastlane lanes` lists them.
 
 - Use a built-in fastlane action for a step if there is one. Otherwise write a custom action in `fastlane/actions/<name>.rb` with a description and options. Don't put long scripts in lanes.
-- Keep the files in `.github/workflows` thin. They hold triggers, permissions, secrets mapped to environment variables, concurrency, time limits, checkout, Ruby, caches and the upload of logs after a failure. Each job then runs one lane.
+- Keep the files in `.github/workflows` thin. They hold triggers, permissions, concurrency, time limits, checkout, Ruby, caches and the upload of logs after a failure. Each job then runs one lane.
 - Pin third-party actions to a full commit SHA, and pass workflow inputs to commands only through environment variables.
 - `.xcode-version` pins the Xcode version CI uses.
 
@@ -74,7 +74,6 @@ App startup (`CoffeeTimerApp` → `AppDelegate`) runs `AppInitializerImp` first.
 
 - This is a public open-source repository. Never commit anything private: keys, `GoogleService-Info.plist`, personal data or internal notes.
 - Repo docs hold only what someone who clones the repo needs to build, run, test or contribute to the code. Product, distribution, marketing, growth and maintainer-local notes never go in the repo, because it is public.
-- Releases go through the Release workflow, which the maintainer runs; the runbook is kept outside this repo. Agents may edit the pipeline files (`.github/workflows`, `fastlane`, `Gemfile`, `Gemfile.lock`, `.xcode-version`), but never run the release workflow or the `release` and `tag` lanes, never call App Store Connect or TestFlight, and never handle signing assets or secrets.
 - Never run `firebase deploy` (from `data/`): it publishes the live brew data and website.
 - Edits to `data/v0` take effect for every DEBUG build once they reach `main` on GitHub. Keep the JSON schema backward compatible with the shipped app.
 

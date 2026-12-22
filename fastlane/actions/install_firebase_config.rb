@@ -11,13 +11,12 @@ module Fastlane
       def self.run(params)
         destination = File.expand_path(params[:destination])
 
-        if params[:content_base64]
-          other_action.write_base64_file(content_base64: params[:content_base64], path: destination)
-          problem = problem_with(destination, params[:placeholder], params[:app_identifier])
-          if problem
-            FileUtils.rm_f(destination)
-            UI.user_error!("The decoded #{File.basename(destination)} #{problem}")
-          end
+        if params[:source]
+          source = File.expand_path(params[:source])
+          problem = problem_with(source, params[:placeholder], params[:app_identifier])
+          UI.user_error!("The Firebase configuration to install #{problem}") if problem
+          FileUtils.cp(source, destination) unless File.identical?(source, destination)
+          UI.success("Installed the real #{File.basename(destination)}")
         elsif File.exist?(destination)
           UI.message("Keeping the existing #{File.basename(destination)}")
         else
@@ -27,7 +26,7 @@ module Fastlane
       end
 
       # Says what is wrong with the real file, or returns nil. The text names
-      # keys only, never values: they come from a secret.
+      # keys only, never values, so they stay out of the log.
       def self.problem_with(path, placeholder_path, app_identifier)
         config = read_plist(path)
         return "is not a property list with a dictionary in it" if config.nil?
@@ -44,17 +43,17 @@ module Fastlane
         plist = CFPropertyList.native_types(CFPropertyList::List.new(data: File.binread(path)).value)
         plist if plist.kind_of?(Hash)
       rescue StandardError
-        # No details: they could quote the secret.
+        # No details: they could quote the file.
         nil
       end
 
       def self.description
-        "Put GoogleService-Info.plist in place, from a Base64 secret or from a placeholder file"
+        "Put GoogleService-Info.plist in place, from the real file or from a placeholder"
       end
 
       def self.details
-        "The placeholder never replaces a file that is already there. With content_base64 an existing file " \
-          "is an error, and so is content that is not the app's real Firebase configuration."
+        "The placeholder never replaces a file that is already there. With source the file is " \
+          "replaced, after a check that source is the app's real Firebase configuration."
       end
 
       def self.available_options
@@ -63,13 +62,12 @@ module Fastlane
                                        description: "Where the app target expects GoogleService-Info.plist",
                                        type: String),
           FastlaneCore::ConfigItem.new(key: :placeholder,
-                                       description: "A file with fake values. Installed when content_base64 is left out; " \
-                                                    "otherwise content_base64 must not contain its values",
+                                       description: "A file with fake values. Installed when source is left out; " \
+                                                    "otherwise source must not contain its values",
                                        type: String),
-          FastlaneCore::ConfigItem.new(key: :content_base64,
-                                       description: "The Base64 encoded real file. Never printed",
+          FastlaneCore::ConfigItem.new(key: :source,
+                                       description: "The path of the real file. Its values are never printed",
                                        type: String,
-                                       sensitive: true,
                                        optional: true),
           FastlaneCore::ConfigItem.new(key: :app_identifier,
                                        description: "The BUNDLE_ID the real file must have",
