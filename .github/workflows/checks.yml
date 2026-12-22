@@ -1,4 +1,4 @@
-# Builds the app and runs the unit tests on a simulator (fastlane `checks`).
+# Builds the app and runs the unit tests on the Mac runner (fastlane `checks`).
 # Uses no secrets: Firebase gets a placeholder configuration file.
 name: Checks
 
@@ -8,12 +8,14 @@ on:
     branches: [main]
   # The release workflow runs these tests before it builds a release.
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.workflow }}-${{ github.ref }}
+  # Runs started by hand get their own group, so several can run at once.
+  group: checks-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -25,7 +27,7 @@ jobs:
   test:
     name: Unit tests
     runs-on: macos-26
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
       LC_ALL: en_US.UTF-8
       LANG: en_US.UTF-8

@@ -18,8 +18,8 @@ The build needs `CoffeeTimer/iOS/Resources/GoogleService-Info.plist`. It is giti
 
 ```sh
 # Run all tests the way CI does (needs `bundle install` once)
-bundle exec fastlane checks                             # iPhone 17, newest installed iOS
-bundle exec fastlane checks simulator:"iPhone 17e"      # another simulator
+bundle exec fastlane checks                             # on the Mac, as a Mac Catalyst app
+bundle exec fastlane checks simulator:"iPhone 17"       # on an iOS simulator
 
 # Run all tests with xcodebuild
 xcodebuild test -project CoffeeTimer.xcodeproj -scheme CoffeeTimer \
@@ -32,6 +32,8 @@ xcodebuild test -project CoffeeTimer.xcodeproj -scheme CoffeeTimer \
 # (drop the method name to run the whole class)
 ```
 
+CI runs the tests as a Mac Catalyst app because a booted simulator overloads the hosted runners until GitHub loses them (actions/runner-images#15553). For that, the app target sets `SUPPORTS_MACCATALYST = YES` in the Debug configuration only. Release keeps `NO`, so the shipped app is iOS only. Code and tests therefore have to compile for Mac Catalyst too. For behavior that differs between iOS and Catalyst, also run the tests on a simulator.
+
 ## Checks and releases
 
 fastlane is the entry point for both, on CI and locally. The lanes are in `fastlane/Fastfile`; `bundle exec fastlane lanes` lists them.
@@ -39,7 +41,7 @@ fastlane is the entry point for both, on CI and locally. The lanes are in `fastl
 - Use a built-in fastlane action for a step if there is one. Otherwise write a custom action in `fastlane/actions/<name>.rb` with a description and options. Don't put long scripts in lanes.
 - Keep the files in `.github/workflows` thin. They hold triggers, permissions, secrets mapped to environment variables, concurrency, time limits, checkout, Ruby, caches and the upload of logs after a failure. Each job then runs one lane.
 - Pin third-party actions to a full commit SHA, and pass workflow inputs to commands only through environment variables.
-- `.xcode-version` and `CI_SIMULATOR_OS` in the Fastfile pin the Xcode and iOS versions CI uses.
+- `.xcode-version` pins the Xcode version CI uses.
 
 ## Architecture
 
