@@ -1,6 +1,5 @@
 # The entry point for CoffeeTimer's checks and releases. The GitHub workflow
-# only sets up the machine and calls the `checks` lane. The maintainer runs the
-# `release` lane on their own Mac.
+# only sets up the machine and calls the `checks` lane.
 #
 # Steps use fastlane's built-in actions. Anything they can't do is a custom
 # action in fastlane/actions, not inline code here.
@@ -204,9 +203,7 @@ platform :ios do
     commit
   end
 
-  desc "Test, build, upload and submit a version for App Store review, then tag the commit."
-  desc "The maintainer runs it on a clean, up to date main. Options: version, for example 1.2.0;"
-  desc "release_mode, automatic (default) or manual."
+  desc "Release a version of the app."
   lane :release do |options|
     # Fail on wrong inputs before anything is built or talks to App Store Connect.
     commit = validate_release(options)
