@@ -1,0 +1,29 @@
+CoffeeTimer walks you through your brew one step at a time. It tells you how much to pour and how long to wait, so you can keep your eyes on the coffee.
+
+Pick a method, say how many cups you want and how strong you like it, and the app works out the coffee and water for you.
+
+BUILT-IN METHODS
+• V60, including single cup and iced
+• Chemex
+• AeroPress
+• French Press
+
+YOUR OWN METHODS
+• Start from scratch, or copy a built-in method and change it
+• Set each pour, wait and note, with amounts in grams
+• See how much water you have poured and when the brew ends
+• Try a method with faster timers before you save it
+• Tap "Tweak this brew" after a brew to adjust the steps you just followed
+
+RECIPES AND RATIOS
+• Save the recipes you come back to
+• Choose a coffee to water ratio, from strong to delicate
+• Change the cups or the ratio of a saved recipe without making a copy
+
+WHILE YOU BREW
+• One clear instruction on screen, with a countdown when there is a wait
+• The screen stays on until you are done
+
+CoffeeTimer is free and open source. It has no ads and no paywall. If you enjoy it, you can support its development, but you never have to.
+
+Your coffee. Your ritual.

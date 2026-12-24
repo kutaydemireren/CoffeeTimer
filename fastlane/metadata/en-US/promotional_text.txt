@@ -1,0 +1,1 @@
+Build your own brew method in grams, try it before you save it, and adjust the steps right after a brew. V60, Chemex, AeroPress and French Press are built in.
