@@ -1,0 +1,9 @@
+[
+  { "headline": ["Brew great coffee.", "Every time."] },
+  { "headline": ["Guided brewing,", "step by step"] },
+  { "headline": ["Built-in", "brew methods"] },
+  { "headline": ["Brew coffee", "your own way"], "subtitle": "Build your own method, step by step" },
+  { "headline": ["Tweak", "any brew"], "subtitle": "Adjust the steps right after brewing" },
+  { "headline": ["Flexible", "coffee–water ratios"], "subtitle": "Adjust amounts with ease" },
+  { "headline": ["Save", "your recipes"], "subtitle": "Keep your favorite brews ready" }
+]

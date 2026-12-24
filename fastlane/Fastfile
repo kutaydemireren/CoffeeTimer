@@ -8,6 +8,7 @@
 #   bundle exec fastlane checks
 #   bundle exec fastlane archive version:1.2.0 build:1
 #   bundle exec fastlane check_listing version:1.2.0
+#   bundle exec fastlane render_screenshots
 
 require "fileutils"
 require "shellwords"
@@ -47,6 +48,8 @@ METADATA_PATH = File.join(ROOT, "fastlane", "metadata")
 # upload_to_app_store has no "default" for screenshots.
 SCREENSHOTS_PATH = File.join(ROOT, "fastlane", "screenshots")
 SCREENSHOT_LOCALES = %w[en-US en-GB].freeze
+# The app captures, captions, fonts and script that the screenshots are made from.
+SCREENSHOT_SOURCES_PATH = File.join(ROOT, "fastlane", "screenshot_sources")
 
 def use_pinned_xcode
   xcodes(select_for_current_build_only: true) if is_ci
@@ -216,6 +219,12 @@ platform :ios do
       screenshots_path: SCREENSHOTS_PATH,
       version: validated_version(options[:version])
     )
+  end
+
+  desc "Render the App Store screenshots from the app captures and captions."
+  lane :render_screenshots do
+    sh("swift", File.join(SCREENSHOT_SOURCES_PATH, "render.swift"),
+       SCREENSHOT_SOURCES_PATH, "en-US", File.join(SCREENSHOTS_PATH, "en-US"))
   end
 
   desc "Check everything a release needs before anything is built. Doesn't contact App Store Connect."
