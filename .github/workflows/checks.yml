@@ -6,8 +6,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # The release workflow runs these tests before it builds a release.
-  workflow_call:
   workflow_dispatch:
 
 permissions:
