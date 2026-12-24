@@ -227,6 +227,9 @@ platform :ios do
     check_listing(version: options[:version])
     ensure_env_vars(env_vars: RELEASE_VARIABLES)
     RELEASE_VARIABLES.grep(/_PATH\z/).each { |name| file_from_env(name) }
+    unless FastlaneCore::CommandExecutor.which("gh")
+      UI.important("gh is not installed, so the lane can't create the GitHub release")
+    end
     commit
   end
 
@@ -311,5 +314,12 @@ platform :ios do
     tag = "#{version}(#{build})"
     add_git_tag(tag: tag, message: "CoffeeTimer #{tag}", commit: commit)
     push_git_tags(tag: tag)
+
+    # The version is already submitted, so this step never fails the lane.
+    create_github_release(
+      tag: tag,
+      title: "Release #{version}",
+      notes_file: File.join(METADATA_PATH, "en-US", "release_notes.txt")
+    )
   end
 end
