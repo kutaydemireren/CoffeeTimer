@@ -7,10 +7,16 @@
 # Lanes that need no App Store Connect access:
 #   bundle exec fastlane checks
 #   bundle exec fastlane archive version:1.2.0 build:1
+#   bundle exec fastlane check_listing version:1.2.0
 
 require "fileutils"
 require "shellwords"
+require "tmpdir"
 require_relative "helper/time_limit"
+
+# upload_to_app_store reads the App Store text in this encoding, also when the
+# terminal sets no UTF-8 locale.
+Encoding.default_external = Encoding::UTF_8
 
 default_platform(:ios)
 
@@ -34,9 +40,13 @@ RELEASE_MODES = %w[automatic manual].freeze
 # files that are kept outside the repository.
 RELEASE_VARIABLES = %w[ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH GOOGLE_SERVICE_INFO_PLIST_PATH].freeze
 
-# Holds only en-US/release_notes.txt, the What's New text of the next version.
-# "default" links to en-US, so every language of the app gets the same text.
+# The App Store text in en-US. "default" links to en-US, so every language of
+# the app gets the same text.
 METADATA_PATH = File.join(ROOT, "fastlane", "metadata")
+# The App Store screenshots in en-US, and the languages that get them.
+# upload_to_app_store has no "default" for screenshots.
+SCREENSHOTS_PATH = File.join(ROOT, "fastlane", "screenshots")
+SCREENSHOT_LOCALES = %w[en-US en-GB].freeze
 
 def use_pinned_xcode
   xcodes(select_for_current_build_only: true) if is_ci
@@ -141,6 +151,14 @@ def export_signed_ipa(key_id:, issuer_id:, key_path:)
   )
 end
 
+# Yields a temporary folder in which every language links to the en-US screenshots.
+def with_screenshots_for_all_locales
+  Dir.mktmpdir("coffeetimer-screenshots") do |folder|
+    SCREENSHOT_LOCALES.each { |locale| File.symlink(File.join(SCREENSHOTS_PATH, "en-US"), File.join(folder, locale)) }
+    yield folder
+  end
+end
+
 platform :ios do
   desc "Build the app and run the unit tests as a Mac Catalyst app. Needs no secrets."
   desc "Option: simulator, for example \"iPhone 17\", to run them on an iOS simulator instead."
@@ -191,13 +209,22 @@ platform :ios do
     archive_app(validated_version(options[:version]), validated_build(options[:build]))
   end
 
+  desc "Check the App Store text and screenshots. Uses no network."
+  lane :check_listing do |options|
+    check_store_listing(
+      metadata_path: METADATA_PATH,
+      screenshots_path: SCREENSHOTS_PATH,
+      version: validated_version(options[:version])
+    )
+  end
+
   desc "Check everything a release needs before anything is built. Doesn't contact App Store Connect."
   lane :validate_release do |options|
     ensure_git_status_clean
     ensure_git_branch(branch: "^main$")
     commit = ensure_git_matches_remote(branch: "main")
     validated_release_mode(options[:release_mode])
-    check_release_notes(metadata_path: METADATA_PATH, version: validated_version(options[:version]))
+    check_listing(version: options[:version])
     ensure_env_vars(env_vars: RELEASE_VARIABLES)
     RELEASE_VARIABLES.grep(/_PATH\z/).each { |name| file_from_env(name) }
     commit
@@ -256,27 +283,28 @@ platform :ios do
       distribute_external: false
     )
 
-    # Creates or updates the App Store version, sets What's New for every
-    # language of the app and submits the version for review. No screenshots
-    # and no other metadata are uploaded: validate_release checks that the
-    # metadata folder holds only the release notes.
-    upload_to_app_store(
-      api_key: api_key,
-      platform: "ios",
-      app_version: version,
-      build_number: build,
-      skip_binary_upload: true,
-      skip_screenshots: true,
-      skip_app_version_update: false,
-      metadata_path: METADATA_PATH,
-      screenshots_path: Dir.mktmpdir("coffeetimer-screenshots"),
-      submit_for_review: true,
-      automatic_release: release_mode == "automatic",
-      phased_release: false,
-      reset_ratings: false,
-      run_precheck_before_submit: false,
-      force: true
-    )
+    # Creates or updates the App Store version, sets its text and replaces its
+    # screenshots for every language of the app, and submits it for review.
+    # validate_release checks that the metadata folder holds only managed text.
+    with_screenshots_for_all_locales do |screenshots_path|
+      upload_to_app_store(
+        api_key: api_key,
+        platform: "ios",
+        app_version: version,
+        build_number: build,
+        skip_binary_upload: true,
+        skip_app_version_update: false,
+        metadata_path: METADATA_PATH,
+        screenshots_path: screenshots_path,
+        overwrite_screenshots: true,
+        submit_for_review: true,
+        automatic_release: release_mode == "automatic",
+        phased_release: false,
+        reset_ratings: false,
+        run_precheck_before_submit: false,
+        force: true
+      )
+    end
 
     UI.success("Submitted CoffeeTimer #{version} (#{build}) for review, release mode: #{release_mode}")
 

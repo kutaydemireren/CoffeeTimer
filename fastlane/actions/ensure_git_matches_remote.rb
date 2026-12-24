@@ -5,7 +5,7 @@ module Fastlane
         remote = params[:remote]
         branch = params[:branch]
         tracking = "refs/remotes/#{remote}/#{branch}"
-        # The tags come along because check_release_notes compares with the last one.
+        # The tags come along because check_store_listing compares with the last one.
         Actions.sh("git", "fetch", "--tags", remote, "+refs/heads/#{branch}:#{tracking}")
 
         local = Actions.sh("git", "rev-parse", "HEAD", log: false).strip
