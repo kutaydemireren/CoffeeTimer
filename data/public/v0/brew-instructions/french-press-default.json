@@ -50,7 +50,7 @@
             },
             "startMethod": "auto",
             "skipMethod": "auto",
-            "message": "Let the coffee sits for 4 minutes",
+            "message": "Let the coffee sit for 4 minutes",
             "details": "Make a tablespoon ready for the next step"
         },
         {
@@ -65,7 +65,7 @@
             "requirement": null,
             "startMethod": "userInteractive",
             "skipMethod": "userInteractive",
-            "message": "Remove the foam and the floating bits",
+            "message": "Remove the foam and the floating bits"
         },
         {
             "action": "pause",
