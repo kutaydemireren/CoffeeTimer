@@ -23,6 +23,7 @@
 		60D8A442D6A247EAD277673A /* MethodDraftFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE4A4CF06B6B407E09CBE344 /* MethodDraftFactory.swift */; };
 		611FA89FCD53C160B713E55F /* View+ReviewPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE3FD42D69E59D97085EE127 /* View+ReviewPrompt.swift */; };
 		6229F95B840E5A21B59418D0 /* TweakBrewViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2359604D80BA9206AB167E48 /* TweakBrewViewModelTests.swift */; };
+		7C41D0AA2EF0B3C100A5E201 /* StringFilterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C41D0A92EF0B3C100A5E201 /* StringFilterTests.swift */; };
 		68C0F39826515D969ED060B6 /* ReferenceDoseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56151FC1DA4F893D047ACAC /* ReferenceDoseTests.swift */; };
 		73496205FFFB09BFB8DA2528 /* MethodTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 404231AA908AA470FA8E73E2 /* MethodTimeline.swift */; };
 		7ACBB14EB26538CED19C31C2 /* MethodDraft+Editing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 776E02632B0D17793BD568E8 /* MethodDraft+Editing.swift */; };
@@ -220,6 +221,7 @@
 		8C92BE6CD62FD4C1E063C499 /* SaveBrewMethodUseCase.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SaveBrewMethodUseCase.swift; sourceTree = "<group>"; };
 		9157F894B762EB6E431C1E46 /* AppFlowViewModelReviewPromptTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppFlowViewModelReviewPromptTests.swift; sourceTree = "<group>"; };
 		98ADF15FF07F24C2EB9E8806 /* ReviewPromptEventRecordingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewPromptEventRecordingTests.swift; sourceTree = "<group>"; };
+		7C41D0A92EF0B3C100A5E201 /* StringFilterTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StringFilterTests.swift; sourceTree = "<group>"; };
 		A56151FC1DA4F893D047ACAC /* ReferenceDoseTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReferenceDoseTests.swift; sourceTree = "<group>"; };
 		B8619218C1131F048D21C41C /* TweakBrewViewModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TweakBrewViewModel.swift; sourceTree = "<group>"; };
 		C1A4F9968EC7E49A9A369382 /* MethodStartChoiceView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MethodStartChoiceView.swift; sourceTree = "<group>"; };
@@ -390,6 +392,14 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		7C41D0AB2EF0B3C100A5E201 /* Extensions */ = {
+			isa = PBXGroup;
+			children = (
+				7C41D0A92EF0B3C100A5E201 /* StringFilterTests.swift */,
+			);
+			path = Extensions;
+			sourceTree = "<group>";
+		};
 		01C8318E3A4727FE48498B56 /* Entities */ = {
 			isa = PBXGroup;
 			children = (
@@ -714,6 +724,7 @@
 				29ECAF0AC1EAFFC63FC22ED1 /* ReviewPrompt */,
 				09858441E8B52EBE7B854B60 /* BrewQueue */,
 				01C8318E3A4727FE48498B56 /* Entities */,
+				7C41D0AB2EF0B3C100A5E201 /* Extensions */,
 			);
 			path = Source;
 			sourceTree = "<group>";
@@ -1353,6 +1364,7 @@
 				40F1CD0EB460C75F23D9AFEC /* ReviewPromptEventRecordingTests.swift in Sources */,
 				B6DE4688939EB4D6DFDB04F8 /* PostBrewViewModelTests.swift in Sources */,
 				68C0F39826515D969ED060B6 /* ReferenceDoseTests.swift in Sources */,
+				7C41D0AA2EF0B3C100A5E201 /* StringFilterTests.swift in Sources */,
 				5C279C3F9DE8A65D0C111D43 /* MethodEditorMocks.swift in Sources */,
 				57FD2C40B86AE6946A10C39A /* RecipeInstructionStep+Stub.swift in Sources */,
 				FF6F92CCF1E3C87EFDC4CCB7 /* MethodDraftEditingTests.swift in Sources */,
