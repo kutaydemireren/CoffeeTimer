@@ -67,7 +67,7 @@ struct StepSheetView: View {
                     lineSection
 
                     AlphanumericTextField(
-                        text: $step.tip,
+                        text: $step.tipWithPlaceholders,
                         style: .titled("Tip (optional)"),
                         placeholder: "Pour gently in circles"
                     )
