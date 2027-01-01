@@ -132,6 +132,36 @@ final class MethodStepTextTests: XCTestCase {
         XCTAssertEqual(stored.first?.instructionAction?.message, "Bloom with #current.amount g")
         XCTAssertEqual(preview.steps.first?.text, "Bloom with 60 g")
     }
+
+    func test_tipWithPlaceholders_whenTipHasTokens_shouldShowPlaceholders() {
+        let step = MethodStep(kind: .pour, amount: .add(60), tip: "Total: #current.water g of water")
+
+        XCTAssertEqual(step.tipWithPlaceholders, "Total: {total} g of water")
+    }
+
+    func test_tipWithPlaceholders_whenSet_shouldStoreTokensAndBrewWithNumbers() {
+        var step = MethodStep(kind: .pour, amount: .add(60))
+        step.tipWithPlaceholders = "Total: {total} g"
+        let draft = MethodDraft(name: "V60", iconName: "", coffee: 30, water: 500, ice: nil, steps: [step], origin: .scratch)
+
+        let stored = MethodDraftCompiler().instructionSteps(for: draft)
+        let preview = MethodDraftCompiler().preview(for: draft)
+
+        XCTAssertEqual(step.tip, "Total: #current.water g")
+        XCTAssertEqual(stored.first?.instructionAction?.details, "Total: #current.water g")
+        XCTAssertEqual(preview.steps.first?.tip, "Total: 60 g")
+    }
+
+    func test_tipWithPlaceholders_whenTypedCharacterByCharacter_shouldKeepTheTextAsTyped() {
+        var step = MethodStep(kind: .pour, amount: .add(60))
+        let text = "  Slow {total} g,\n{water left} g {left  "
+
+        for end in text.indices {
+            let typed = String(text[...end])
+            step.tipWithPlaceholders = typed
+            XCTAssertEqual(step.tipWithPlaceholders, typed)
+        }
+    }
 }
 
 final class MethodDraftEditingTests: XCTestCase {

@@ -101,6 +101,12 @@ struct NumericTextField: View {
     private func didUpdate(displayText newValue: String) {
         guard isFocused else { return }
 
+        // A hardware keyboard can type anything, so the field keeps only what the value is read from.
+        let newValue = format == .minutesSeconds ? newValue.filteringNonClock() : newValue.filteringNonNumerics()
+        if newValue != displayText {
+            displayText = newValue
+        }
+
         if format == .minutesSeconds {
             // Partial input such as "1:" stays as typed; the value updates once it reads as a time in range.
             if let seconds = MethodTimeFormat.parse(newValue), inRange(input: Double(seconds)) {
@@ -109,7 +115,7 @@ struct NumericTextField: View {
             return
         }
 
-        guard let newInput = Double(newValue.filteringNonNumerics()), inRange(input: newInput) else {
+        guard let newInput = Double(newValue), inRange(input: newInput) else {
             guard newValue != "-" else {
                 return
             }

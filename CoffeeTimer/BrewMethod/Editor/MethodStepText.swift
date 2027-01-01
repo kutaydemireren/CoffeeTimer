@@ -115,3 +115,11 @@ enum MethodStepText {
         return generated(for: step, duration: duration)
     }
 }
+
+extension MethodStep {
+    /// The tip with placeholders such as {total}, as the step sheet shows and edits it; stored with engine tokens.
+    var tipWithPlaceholders: String {
+        get { MethodStepText.placeholders(fromTokens: tip) }
+        set { tip = MethodStepText.tokens(fromPlaceholders: newValue) }
+    }
+}
