@@ -80,6 +80,7 @@ struct EditRecipeAmountsView: View {
             .foregroundStyle(Color("foregroundPrimary"))
             .backgroundSecondary()
             .shadow(color: .blue.opacity(0.2), radius: 8, x: -2, y: -2)
+            .disabled(viewModel.context.cupsCount <= 0 || viewModel.context.cupSize <= 0)
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 24)

@@ -31,6 +31,7 @@ struct UpdateRecipeFromContextUseCaseImp: UpdateRecipeFromContextUseCase {
     
     func update(recipeId: UUID, from context: CreateRecipeContext) async -> Recipe? {
         guard let selectedBrewMethod = context.selectedBrewMethod else { return nil }
+        guard context.cupsCount > 0, context.cupSize > 0 else { return nil }
         guard let input = try? createContextToInputMapper.map(context: context) else { return nil }
         guard let instructions = try? await fetchRecipeInstructionsUseCase.fetch(brewMethod: selectedBrewMethod) else { return nil }
         

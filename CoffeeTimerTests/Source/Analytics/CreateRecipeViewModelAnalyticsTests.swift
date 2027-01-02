@@ -80,5 +80,16 @@ final class CreateRecipeViewModelAnalyticsTests: XCTestCase {
         XCTAssertEqual(validatedEvent?.parameters?["result"] as? String, "fail")
         XCTAssertEqual(validatedEvent?.parameters?["missing_field"] as? String, "brew_method")
     }
-}
 
+    func test_nextPage_whenCupSizeIsMissing_shouldStayOnAmountsAndTrackCupsCount() {
+        mockCreateRecipeFromContextUseCase._canCreateError = .missingCupSize
+        sut.selectedPage = 3
+
+        sut.nextPage(in: CreateRecipeContext())
+
+        XCTAssertEqual(sut.selectedPage, 3)
+        let validatedEvent = mockAnalyticsTracker.trackedEvents.first { $0.name == "create_recipe_validated" }
+        XCTAssertEqual(validatedEvent?.parameters?["result"] as? String, "fail")
+        XCTAssertEqual(validatedEvent?.parameters?["missing_field"] as? String, "cups_count")
+    }
+}

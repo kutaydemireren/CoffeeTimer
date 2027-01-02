@@ -126,7 +126,7 @@ struct WrittenForSheet: View {
             .foregroundStyle(Color("foregroundPrimary"))
             .backgroundSecondary()
             .shadow(color: .blue.opacity(0.2), radius: 8, x: -2, y: -2)
-            .disabled(coffee <= 0 || water <= 0)
+            .disabled(coffee <= 0 || water <= 0 || (showsIce && ice <= 0))
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 24)

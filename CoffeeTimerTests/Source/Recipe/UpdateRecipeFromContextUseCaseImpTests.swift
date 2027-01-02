@@ -53,6 +53,21 @@ extension UpdateRecipeFromContextUseCaseImpTests {
         XCTAssertNil(mockRecipeRepository.updateSavedRecipeCalledWith)
     }
     
+    func test_update_whenCupsCountOrCupSizeIsMissing_shouldReturnNil() async {
+        let missingCupsCount = validContext
+        missingCupsCount.cupsCount = 0
+        let missingCupSize = validContext
+        missingCupSize.cupSize = 0
+
+        for context in [missingCupsCount, missingCupSize] {
+            let resultedRecipe = await sut.update(recipeId: UUID(), from: context)
+
+            XCTAssertNil(resultedRecipe)
+            XCTAssertNil(mockRecipeRepository.updateSelectedRecipeCalledWith)
+            XCTAssertNil(mockRecipeRepository.updateSavedRecipeCalledWith)
+        }
+    }
+
     func test_update_whenMappingToInputFails_shouldReturnNil() async {
         mockCreateContextToInputMapper._error = TestError.notAllowed
         
