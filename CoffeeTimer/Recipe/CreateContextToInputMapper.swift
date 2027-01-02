@@ -29,7 +29,7 @@ struct CreateContextToInputMapperImp: CreateContextToInputMapper {
             throw CreateRecipeMapperError.missingRatio
         }
 
-        var waterAmount = calculateWaterAmount(forCupsCount: Int(context.cupsCount), withCupSize: context.cupSize)
+        var waterAmount = calculateWaterAmount(forCupsCount: context.cupsCount, withCupSize: context.cupSize)
 
         var iceAmount: IngredientAmount?
         if let iceShare = iceShareOfTotal(for: context.selectedBrewMethod) {
@@ -62,9 +62,9 @@ struct CreateContextToInputMapperImp: CreateContextToInputMapper {
         return brewMethod.isIcedBrew ? defaultIceShareOfTotal : nil
     }
 
-    private func calculateWaterAmount(forCupsCount cupsCount: Int, withCupSize cupSize: Double) -> IngredientAmount {
+    private func calculateWaterAmount(forCupsCount cupsCount: Double, withCupSize cupSize: Double) -> IngredientAmount {
         return IngredientAmount(
-            amount: UInt(max(0, (cupSize * Double(cupsCount)).rounded())),
+            amount: UInt(max(0, (cupSize * cupsCount).rounded())),
             type: .millilitre
         )
     }
