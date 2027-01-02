@@ -9,9 +9,9 @@ import Foundation
 
 extension String {
     /// Keeps what can be part of a typed number: digits, the first decimal point and a leading minus.
-    /// Partial input such as "12." or "-" stays as typed.
+    /// A comma is read as a decimal point, so "12,5" is "12.5". Partial input such as "12." or "-" stays as typed.
     func filteringNonNumerics() -> String {
-        let filtered = filter { "0123456789.-".contains($0) }
+        let filtered = replacingOccurrences(of: ",", with: ".").filter { "0123456789.-".contains($0) }
         return (filtered.hasPrefix("-") ? "-" : "") + filtered.keepingDigits(andFirst: ".")
     }
 

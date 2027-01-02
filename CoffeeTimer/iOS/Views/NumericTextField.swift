@@ -37,6 +37,10 @@ struct NumericTextField: View {
     struct Range {
         var minimum: Int = 1
         var maximum: Int = .max
+
+        func contains(_ value: Double) -> Bool {
+            return value >= Double(minimum) && value <= Double(maximum)
+        }
     }
 
     let title: String
@@ -102,31 +106,32 @@ struct NumericTextField: View {
         guard isFocused else { return }
 
         // A hardware keyboard can type anything, so the field keeps only what the value is read from.
-        let newValue = format == .minutesSeconds ? newValue.filteringNonClock() : newValue.filteringNonNumerics()
-        if newValue != displayText {
-            displayText = newValue
-        }
-
         if format == .minutesSeconds {
+            let newValue = newValue.filteringNonClock()
+            if newValue != displayText {
+                displayText = newValue
+            }
+
             // Partial input such as "1:" stays as typed; the value updates once it reads as a time in range.
-            if let seconds = MethodTimeFormat.parse(newValue), inRange(input: Double(seconds)) {
+            if let seconds = MethodTimeFormat.parse(newValue), range.contains(Double(seconds)) {
                 input = Double(seconds)
             }
             return
         }
 
-        guard let newInput = Double(newValue), inRange(input: newInput) else {
-            guard newValue != "-" else {
-                return
-            }
-            setDisplayText(0)
-            return
+        let number = Self.readNumber(from: newValue, in: range)
+        if number.text != displayText {
+            displayText = number.text
         }
-        input = newInput
+        input = number.value
     }
 
-    private func inRange(input: Double) -> Bool {
-        return input >= Double(range.minimum) && input <= Double(range.maximum)
+    /// The text a plain number field keeps for what was typed, and the value it stands for.
+    /// A missing number is 0: an empty field, partial input such as "-", or a number out of range, which is cleared.
+    static func readNumber(from typedText: String, in range: Range) -> (text: String, value: Double) {
+        let text = typedText.filteringNonNumerics()
+        guard let value = Double(text) else { return (text, 0) }
+        return range.contains(value) ? (text, value) : ("", 0)
     }
 
     private func setDisplayText(_ newValue: Double) {
@@ -136,7 +141,8 @@ struct NumericTextField: View {
             }
             return
         }
-        if Double(displayText) != newValue {
+        // Text that isn't a number yet, such as "-", stands for 0, so it isn't replaced while typing.
+        if (Double(displayText) ?? 0) != newValue {
             displayText = newValue == 0 ? "" : "\(newValue)"
         }
     }

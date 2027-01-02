@@ -35,6 +35,18 @@ final class StringFilterTests: XCTestCase {
         XCTAssertEqual("--5".filteringNonNumerics(), "-5")
     }
 
+    func test_filteringNonNumerics_whenHasComma_shouldReadItAsDecimalPoint() {
+        XCTAssertEqual("12,5".filteringNonNumerics(), "12.5")
+        XCTAssertEqual("12,".filteringNonNumerics(), "12.")
+        XCTAssertEqual(",5".filteringNonNumerics(), ".5")
+    }
+
+    func test_filteringNonNumerics_whenHasMoreThanOneSeparator_shouldKeepTheFirst() {
+        XCTAssertEqual("12,5,".filteringNonNumerics(), "12.5")
+        XCTAssertEqual("12.5,".filteringNonNumerics(), "12.5")
+        XCTAssertEqual("1,250.5".filteringNonNumerics(), "1.2505")
+    }
+
     func test_filteringNonClock_whenHasLetters_shouldKeepDigitsAndColon() {
         XCTAssertEqual("1:15abc".filteringNonClock(), "1:15")
         XCTAssertEqual("a1b:c1d5".filteringNonClock(), "1:15")

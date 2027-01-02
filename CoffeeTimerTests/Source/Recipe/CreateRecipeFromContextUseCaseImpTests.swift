@@ -67,6 +67,15 @@ extension CreateRecipeFromContextUseCaseImpTests {
         }
     }
 
+    func test_canCreate_whenCupSizeIsNotGreaterThanZero_shouldThrowMissingCupSize() {
+        let createRecipeContext = validContext
+        createRecipeContext.cupSize = 0
+
+        XCTAssertThrowsError(try sut.canCreate(from: createRecipeContext)) { error in
+            XCTAssertEqual(error as? CreateRecipeFromContextUseCaseError, .missingCupSize)
+        }
+    }
+
     func test_canCreate_whenRatioIsNil_shouldThrowMissingRatio() {
         let createRecipeContext = CreateRecipeContext()
         createRecipeContext.selectedBrewMethod = .frenchPress()

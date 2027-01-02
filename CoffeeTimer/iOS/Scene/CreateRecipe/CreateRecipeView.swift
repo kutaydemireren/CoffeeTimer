@@ -153,7 +153,7 @@ final class CreateRecipeViewModel: ObservableObject {
                 missingField = .brewMethod
             case .missingRecipeProfile:
                 missingField = .recipeProfile
-            case .missingCupsCount:
+            case .missingCupsCount, .missingCupSize:
                 missingField = .cupsCount
             case .missingRatio:
                 missingField = .ratio
@@ -350,6 +350,7 @@ struct CreateRecipeView: View {
         .onChange(of: context.selectedBrewMethod) { _, newValue in didUpdateBrewMethod(newValue) }
         .onChange(of: context.recipeProfile) { _, newValue in didUpdate(newValue) }
         .onChange(of: context.cupsCount) { _, newValue in didUpdate(newValue) }
+        .onChange(of: context.cupSize) { _, newValue in didUpdate(newValue) }
         .onChange(of: context.ratio) { _, newValue in didUpdate(newValue) }
     }
 

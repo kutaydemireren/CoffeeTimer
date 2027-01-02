@@ -11,6 +11,7 @@ enum CreateRecipeFromContextUseCaseError: Error {
     case missingBrewMethod
     case missingRecipeProfile
     case missingCupsCount
+    case missingCupSize
     case missingRatio
 }
 
@@ -51,6 +52,10 @@ struct CreateRecipeFromContextUseCaseImp: CreateRecipeFromContextUseCase {
 
         guard context.cupsCount > 0 else {
             throw CreateRecipeFromContextUseCaseError.missingCupsCount
+        }
+
+        guard context.cupSize > 0 else {
+            throw CreateRecipeFromContextUseCaseError.missingCupSize
         }
 
         guard context.ratio != nil else {
