@@ -55,6 +55,34 @@ final class CreateContextToInputMapperImpTests: XCTestCase {
         XCTAssertEqual(resultedInput.ice, nil)
     }
 
+    func test_map_whenPartialCup_shouldUseFullCupsCountForAmounts() throws {
+        let context = createValidContext()
+        context.cupsCount = 1.5
+        context.cupSize = 250
+        context.ratio = .ratio16
+
+        let resultedInput = try sut.map(context: context)
+
+        // 1.5 × 250 = 375 g of water, and 375 / 16 = 23.4 g of coffee.
+        XCTAssertEqual(resultedInput.water, .init(amount: 375, type: .millilitre))
+        XCTAssertEqual(resultedInput.coffee, .init(amount: 23, type: .gram))
+        XCTAssertEqual(resultedInput.cupsCount, 1.5)
+        XCTAssertEqual(resultedInput.cupSize, 250)
+    }
+
+    func test_map_whenPartialCupWithIce_shouldSplitFullAmount() throws {
+        let context = createValidContext()
+        context.selectedBrewMethod = .v60Iced
+        context.cupsCount = 1.5
+        context.cupSize = 250
+
+        let resultedInput = try sut.map(context: context)
+
+        // 375 g total with 40% ice.
+        XCTAssertEqual(resultedInput.water, .init(amount: 225, type: .millilitre))
+        XCTAssertEqual(resultedInput.ice, .init(amount: 150, type: .gram))
+    }
+
     func test_map_when1CupWithIce_shouldReturn150mlWaterAnd100gIce() throws {
         let context = createValidContext()
         context.selectedBrewMethod = .v60Iced
